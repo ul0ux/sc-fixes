@@ -1,59 +1,32 @@
-// ==UserScript==
-// @name         SoundCloud Bottom Player Waveform
-// @namespace    local.soundcloud.bottom-waveform
-// @version      1.60.0
-// @description  Real track waveforms in the bottom player, with SoundCloud's own seeking and live progress.
-// @match        https://soundcloud.com/*
-// @match        https://www.soundcloud.com/*
-// @run-at       document-idle
-// @grant        GM_xmlhttpRequest
-// @grant        GM_getValue
-// @grant        GM_setValue
-// @grant        GM_deleteValue
-// @grant        GM_listValues
-// @connect      soundcloud.com
-// @connect      wave.sndcdn.com
-// @noframes
-// @license      MIT
-// ==/UserScript==
-
-// With "Harkonnen" on in "SoundCloud Layout" (and SoundCloud in dark mode),
-// the waveform is drawn as fine veins growing from a line instead of bars.
-// How bright, dense, tall and so on they are is set in that script's "Page
-// layout" popup, under Waveform.
-
-// Tampermonkey runs scripts in a sandbox that looks up every global name the
-// slow way. The drawing uses these hundreds of thousands of times, so they are
-// passed in once and are ordinary local names from there on.
+whenSaved(() => {
 ((Math, Array, Number, Map, Float32Array, Float64Array, Path2D, performance, Infinity, undefined) => {
   'use strict';
 
   const READY = 'sc-bottom-waveform-ready';
   const LOADING = 'sc-bottom-waveform-loading';
   const HOVERING = 'sc-bottom-waveform-hovering';
-  const TO_PLACEHOLDER_MS = 220; // Morph from the previous song's waveform to the placeholder.
-  const TO_WAVEFORM_MS = 450;    // Morph from the placeholder to the real waveform.
-  const PENDING_MS = 5000;       // After clicking a song, how long to wait for SoundCloud to switch to it.
-  const PENDING_UNKNOWN_MS = 1500; // Same, when the click's song could not be identified (e.g. Next).
-  // Clicks that start a song: play buttons, and playlist rows (clicked outside their links and buttons).
+  const TO_PLACEHOLDER_MS = 220;
+  const TO_WAVEFORM_MS = 450;
+  const PENDING_MS = 5000;
+  const PENDING_UNKNOWN_MS = 1500;
   const PLAY_CONTROL = '.sc-button-play, .playButton, .playableTile__playButton, [class*="__playButton"]';
   const SONG_ROW = '.trackItem, .compactTrackListItem, .trackList__item';
   const SONG_CONTAINER = '.soundList__item, .trackList__item, .badgeList__item, .soundBadgeList__item, .sound, .soundBadge, .trackItem, .compactTrackListItem, .playableTile, .queueItemView, .sound__header, .fullListenHero, .listenHero';
   const SKIP_CONTROL = '.skipControl__next, .skipControl__previous, .playControls__next, .playControls__prev';
   const RACING = 'sc-bottom-waveform-racing';
-  const RACE_MS = 180; // The light's glide after a jump. While you scrub there is none.
+  const RACE_MS = 180;
   const PLAYER = 'sc-bottom-waveform-player';
   const HEIGHT = 38;
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const CACHE_LIMIT = 20;
-  const TICK_MS = 1000;       // Fallback check for track and player changes; changes are normally seen at once.
-  const THEME_MS = 2000;      // Colors are re-read this often at most, unless the theme visibly changes.
-  const HINT_WAIT = 600;      // How long to wait for a waveform address from the Likes & Long Lists script.
-  const STORE_MAX = 2000;     // Waveforms kept between visits (about 2.4 KB each).
-  const STORE_BUCKETS = 1800; // Points kept per saved waveform: all of SoundCloud's usual 1,800.
-  const STORE_FORMAT = 'v2:'; // Marks waveforms saved whole; older, coarser copies are downloaded again.
-  const GAP_FILL = 0.3;       // Dips narrower than about this share of a bar count as gaps between beats, not pauses.
-  const SWEEP_EVERY = 200;    // Saved waveforms no index lists are removed this often (in saves).
+  const TICK_MS = 1000;
+  const THEME_MS = 2000;
+  const HINT_WAIT = 600;
+  const STORE_MAX = 2000;
+  const STORE_BUCKETS = 1800;
+  const STORE_FORMAT = 'v2:';
+  const GAP_FILL = 0.3;
+  const SWEEP_EVERY = 200;
   const FALLBACK_GRAY = 'rgba(128, 128, 128, 0.45)';
   const FALLBACK_ORANGE = '#ff5500';
   const cache = new Map();
@@ -63,18 +36,18 @@
   let samples = null;
   let wrapper = null;
   let timeline = null;
-  let base = null;    // Unplayed waveform.
-  let played = null;  // Played waveform, revealed with a clip as the song plays.
+  let base = null;
+  let played = null;
   let layerSignature = '';
   let lastClip = '';
   let hoverDirty = true;
-  let glowLayer = null;      // The veins' glow where the light has got to (Harkonnen only).
-  let needle = null;         // The point of light that marks where the song is (Harkonnen only).
+  let glowLayer = null;
+  let needle = null;
   let lastProgress = 0, raceTimer = 0;
-  let hoverLayer = null;     // The stretch you would jump over, shown while pointing at the waveform.
-  let cursorLine = null;     // Thin line under the pointer.
-  let timeTag = null;        // The time you would jump to.
-  let hoverRatio = null;     // Where the pointer is along the waveform (0-1), or null.
+  let hoverLayer = null;
+  let cursorLine = null;
+  let timeTag = null;
+  let hoverRatio = null;
   let hoverRect = null;
   let hoverQueued = false;
   let lastHoverClip = '';
@@ -83,23 +56,20 @@
   let wrapperWidth = 0;
   let colors = null;
   let themeCheckedAt = 0;
-  let source = null;        // What is shown: { kind: 'placeholder' | 'waveform', key, samples }.
-  let shown = null;         // Bar heights currently drawn (0-1), one per bar.
-  let geometry = null;      // Size and colors of the current drawing.
-  let shownVeined = false;  // Whether those heights were worked out for the veins.
-  let morph = null;         // { from, to, start, duration } while changing shape.
+  let source = null;
+  let shown = null;
+  let geometry = null;
+  let shownVeined = false;
+  let morph = null;
   let frame = 0;
-  let drawnSource = null;   // The source the drawn bars show (or are gliding towards).
-  let failed = false;       // Loading failed: show SoundCloud's own bar until a retry.
-  let pending = null;       // A song you just clicked, before SoundCloud switches to it.
-  const inflight = new Map(); // Song -> its waveform download, so a song is never fetched twice at once.
+  let drawnSource = null;
+  let failed = false;
+  let pending = null;
+  const inflight = new Map();
   let loading = false;
   let attempts = 0;
   let retryAt = 0;
 
-  // Follow SoundCloud's progress bar as it changes instead of waiting for the next poll.
-  // A visible frame only needs the latest progress value. Hidden tabs
-  // still publish silence information but never write canvas clip styles.
   let progressFrame = 0;
   const observer = new MutationObserver(() => {
     if (document.hidden || progressFrame) return;
@@ -108,7 +78,6 @@
       if (!document.hidden) updateProgress();
     });
   });
-  // Track the player's width without forcing the browser to recalculate layout.
   const resizer = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
     for (const entry of entries) {
       if (entry.target !== wrapper) continue;
@@ -118,7 +87,6 @@
       if (source && !failed && !document.hidden && wrapper.closest('.playbackTimeline.is-scrubbable')) paint();
     }
   }) : null;
-  // A theme switch changes classes or styles on <html> or <body>.
   const themeWatcher = new MutationObserver(records => {
     colors = null;
     if (records.some(r => r.attributeName === 'data-scl-wave')) applyLook();
@@ -131,11 +99,7 @@
     if (element) themeWatcher.observe(element, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-scl', 'data-scl-night', 'data-scl-wave'] });
   }
   const probe = document.createElement('canvas').getContext('2d');
-  // The Layout script's Harkonnen skin, which only shows in dark mode.
-  // The line that follows the pointer on the song page.
   const HAND = 'linear-gradient(transparent, #d6d6d2 60%)';
-  // Where the song is, in the bottom player: a small point of light on the veins'
-  // line. On the big waveforms the edge between lit and dark veins shows it.
   function makeNeedle(page) {
     const needle = page.createElement('span');
     needle.className = 'sc-wf-needle';
@@ -143,9 +107,6 @@
     needle.append(page.createElement('i'));
     return needle;
   }
-  // Shown in a row until its veins are in: the line, with a few faint strands on
-  // it. They lie about where veins will be, so those grow out of something
-  // that is already there. The same for every song.
   const GHOST = (() => {
     const strands = [];
     for (let strand = 0; strand < 6; strand++) {
@@ -162,18 +123,10 @@
   })();
   const VEINED = 'html[data-scl~="harkonnen"][data-scl-night]';
   const BIG_READY = 'sc-big-ready';
-  // The bottom player's vein climbs with the music: where it lies when all is
-  // quiet and how far up it goes, in CSS pixels from the top of the drawing.
-  // Their middle is the middle of the buttons and times beside it.
   const CLIMB_FOOT = 28;
   const CLIMB_TOP = 13;
   const isVeined = () => document.documentElement.matches(VEINED);
 
-  // ---- How the veins look ----
-  // Chosen in the SoundCloud Layout script, for the big waveforms and for the
-  // bottom player's. It writes what differs from the usual 100 into
-  // <html data-scl-wave="big.density:140 bar.light:80">, each from 0 to 200.
-  // `least` and `most` are what a value of 0 and 200 multiply by.
   function readLook(text, kind) {
     const set = new Map();
     for (const [, owner, name, value] of (text || '').matchAll(/(\w+)\.(\w+):(\d+)/g)) if (owner === kind) set.set(name, Math.min(200, Number(value)));
@@ -183,7 +136,6 @@
       return value < 100 ? least + (1 - least) * value / 100 : 1 + (most - 1) * (value - 100) / 100;
     };
     const tips = set.get('tips') ?? 100;
-    // How much light is left at each height, with the tips fading less or more.
     const fades = usual => {
       if (tips === 100) return usual;
       const brightest = Math.max(...usual.map(([, left]) => left)), part = Math.abs(tips - 100) / 100;
@@ -195,20 +147,16 @@
       density: factor('density', 0.3, 2.2), thick: factor('thick', 0.4, 2.2), height: factor('height', 0.35, big ? 1.22 : 1.7),
       loose: factor('loose', 0, 2.6), roots: factor('roots', 0, 1.6), tips: factor('tips', 0.25, 3),
       lit: fades(LIT_FADE), unlit: fades(UNLIT_FADE),
-      // How strands grow, and what of the music the outline follows (big ones only).
       forks: factor('forks', 0, 2.1), curl: factor('curl', 0, 2.3), waves: factor('waves', 0, 3.6), lean: factor('lean', 0.26, 2.3),
       clumps: factor('clumps', 0, 2), dynamics: factor('dynamics', 0, 2), detail: factor('detail', 0, 2), sway: factor('sway', 0, 2), line: factor('line', 0, 2),
-      climb: ((set.get('climb') ?? 100) - 100) / 100, // From -1 (sinks where it is loud) to 1 (climbs).
+      climb: ((set.get('climb') ?? 100) - 100) / 100,
     };
     look.growth = [look.density, look.forks, look.curl, look.waves, look.clumps].join();
-    look.shape = [look.growth, look.thick, look.height, look.loose, look.roots, look.lean, look.dynamics, look.detail, look.sway, look.line, look.climb].join(); // What it takes a new drawing for.
-    look.tone = [look.light, look.tips].join(); // What only needs new paint.
+    look.shape = [look.growth, look.thick, look.height, look.loose, look.roots, look.lean, look.dynamics, look.detail, look.sway, look.line, look.climb].join();
+    look.tone = [look.light, look.tips].join();
     return look;
   }
-  // Where the line lies in a big waveform (0 the top, 1 the bottom): where
-  // SoundCloud has it, or down to the foot, or up towards the top.
   const lineAt = (usual, { line }) => (line === 1 ? usual : line < 1 ? usual + (0.93 - usual) * (1 - line) : usual * (1 - 0.42 * (line - 1)));
-  // The rest is up to the styles below.
   function styleLook(element, kind, look) {
     for (const [name, value] of [['rest', kind === 'big' ? look.rest : 1], ['fall', look.fall], ['trail', look.trail], ['glow', look.glow], ['head', look.head]]) {
       if (value === 1) element.style.removeProperty(`--sc-${kind}-${name}`);
@@ -220,8 +168,6 @@
       else element.style.setProperty(`--sc-line-${name}`, `${(lineAt(usual, look) * 100).toFixed(1)}%`);
     }
   }
-  // How much of a vein's brightness is left at each height (0 the line, 1 the
-  // top). The unlit part is dark already, so its peaks keep more of theirs.
   const LIT_FADE = [[0, 1], [0.25, 0.88], [0.6, 0.6], [1, 0.38]];
   const UNLIT_FADE = [[0, 0.75], [0.25, 0.8], [0.6, 0.78], [1, 0.62]];
   let lookText = null, looks = { big: readLook('', 'big'), bar: readLook('', 'bar') };
@@ -268,9 +214,6 @@
     .${LOADING} > .sc-bottom-waveform-canvas {
       opacity: 0.5;
     }
-    /* Pointing at the waveform previews the jump: the stretch between where the
-       song is and where you point is drawn in faded orange, with a thin line and
-       the time at the pointer. Seeking itself is still SoundCloud's own. */
     .${READY} > .sc-bottom-waveform-hover {
       clip-path: inset(0 100% 0 0);
       opacity: 0;
@@ -308,23 +251,17 @@
     .${HOVERING}.${READY} > .sc-bottom-waveform-time {
       opacity: 1;
     }
-    /* The times take only the room they need, so both sit equally far from the
-       waveform. Their digits are all one width, so nothing shifts as they run. */
     ${VEINED} .${PLAYER} > :is(.playbackTimeline__timePassed, .playbackTimeline__duration) { flex: 0 0 auto !important; width: auto; min-width: 2.3em; }
     ${VEINED} .sc-bottom-waveform-cursor { top: calc(50% + ${CLIMB_TOP - HEIGHT / 2 - 2}px); height: ${CLIMB_FOOT - CLIMB_TOP + 2}px; }
-    /* The playhead rides on the vein. */
     ${VEINED} .${READY} > .playbackTimeline__progressHandle { top: calc(50% + ${CLIMB_FOOT - HEIGHT / 2}px); }
     ${VEINED} .sc-bottom-waveform-time {
-      top: calc(50% - 26px); font-weight: 400; letter-spacing: 0; /* The threads fade out behind the time. */
+      top: calc(50% - 26px); font-weight: 400; letter-spacing: 0;
       background: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent) !important;
     }
-    /* Light in a fibre. What is to come is dark glass; the light has a soft,
-       glowing front instead of a cut, which has all but faded where the song is. */
     @property --sc-wf-at { syntax: '<percentage>'; inherits: true; initial-value: 0%; }
     .sc-bottom-waveform-glow { display: none; }
     ${VEINED} .${RACING} { transition: --sc-wf-at ${RACE_MS}ms cubic-bezier(.2, .8, .2, 1), --sc-wf-now ${RACE_MS}ms cubic-bezier(.2, .8, .2, 1); }
     ${VEINED} .${READY} > .sc-bottom-waveform-played {
-      /* What was played long ago cools down a little. */
       --lit: linear-gradient(90deg, rgb(0 0 0 / calc(1 - 0.5 * var(--sc-bar-trail, 1))) calc(var(--sc-wf-at) - max(62%, 160px * var(--sc-bar-fall, 1))), rgb(0 0 0 / calc(1 - 0.4 * var(--sc-bar-trail, 1))) calc(var(--sc-wf-at) - max(42%, 120px * var(--sc-bar-fall, 1))), rgb(0 0 0 / calc(1 - 0.22 * var(--sc-bar-trail, 1))) calc(var(--sc-wf-at) - max(18%, 92px * var(--sc-bar-fall, 1))), #000 calc(var(--sc-wf-at) - 30px * var(--sc-bar-fall, 1)), rgb(0 0 0 / 84%) calc(var(--sc-wf-at) - 15px * var(--sc-bar-fall, 1)), rgb(0 0 0 / 40%) calc(var(--sc-wf-at) - 2px * var(--sc-bar-fall, 1)), rgb(0 0 0 / 9%) calc(var(--sc-wf-at) + 5px * (.5 + .5 * var(--sc-bar-fall, 1))), transparent calc(var(--sc-wf-at) + 9px * (.5 + .5 * var(--sc-bar-fall, 1))));
       clip-path: none !important; -webkit-mask-image: var(--lit); mask-image: var(--lit);
     }
@@ -334,38 +271,31 @@
       -webkit-mask-image: var(--front); mask-image: var(--front);
     }
     @property --sc-wf-now { syntax: '<percentage>'; inherits: true; initial-value: 0%; }
-    ${VEINED} .${READY}:not(.${LOADING}) > .sc-wf-needle { display: block; top: calc(50% + ${CLIMB_FOOT - HEIGHT / 2}px); left: var(--sc-wf-now); } /* Its height follows the vein: see placeNeedle. */
+    ${VEINED} .${READY}:not(.${LOADING}) > .sc-wf-needle { display: block; top: calc(50% + ${CLIMB_FOOT - HEIGHT / 2}px); left: var(--sc-wf-now); }
     ${VEINED} .${RACING} > .sc-wf-needle { transition: top ${RACE_MS}ms cubic-bezier(.2, .8, .2, 1); }
-    /* It takes the place of SoundCloud's round handle. */
     ${VEINED} .${READY}:not(.${LOADING}) > .playbackTimeline__progressHandle { opacity: 0 !important; }
     @media (prefers-reduced-motion: reduce) {
       ${VEINED} .${RACING}, ${VEINED} .${RACING} > .sc-wf-needle { transition: none; }
     }
-    /* The big waveforms. */
     .sc-big { display: none; position: absolute; inset: 0; width: 100% !important; height: 100% !important; pointer-events: none; opacity: 0; transition: opacity 220ms ease-out; }
-    ${VEINED} .sc-big { display: block; filter: none !important; } /* Gray already: a filter would cost a drawing pass for each, in every frame. */
-    /* The mark for where the song is. */
+    ${VEINED} .sc-big { display: block; filter: none !important; }
     .sc-wf-needle { display: none; position: absolute; left: var(--sc-wf-at); width: 0; pointer-events: none; contain: layout style; }
-    /* A small point of light. */
     .sc-wf-needle > i {
       opacity: calc(.6 * var(--sc-bar-head, 1)); position: absolute; top: -12px; left: -24px; width: 48px; height: 24px;
       background:
         radial-gradient(circle 1.7px at 50% 50%, #d6d6d2 60%, rgb(214 214 210 / 40%) 80%, transparent),
         radial-gradient(circle 8px at 50% 50%, rgb(214 214 210 / 30%), rgb(214 214 210 / 9%) 50%, transparent);
     }
-    /* What is still to come of the playing song steps back. */
     ${VEINED} .sc-big-playing.${BIG_READY} > .sc-big-base { opacity: calc(.62 * var(--sc-big-rest, 1)); }
-    ${VEINED} .sc-big-frame.sc-big-playing.${BIG_READY} > .sc-big-base { opacity: calc(.74 * var(--sc-big-rest, 1)); } /* Finer strands need less dimming. */
+    ${VEINED} .sc-big-frame.sc-big-playing.${BIG_READY} > .sc-big-base { opacity: calc(.74 * var(--sc-big-rest, 1)); }
     ${VEINED} .${BIG_READY} > .sc-big-base, ${VEINED} .sc-big-playing > .sc-big { opacity: 1; }
     ${VEINED} .${BIG_READY} > .waveform__scene > canvas:first-of-type { opacity: 0 !important; }
-    /* Until the veins are in, a faint outline is shown and never SoundCloud's bars (unless they cannot be read). */
     ${VEINED} :is(.sound__waveform, .fullHero__waveform) .waveform:not(.sc-big-plain) > .waveform__scene > canvas:first-of-type { opacity: 0 !important; filter: none !important; -webkit-mask: none !important; mask: none !important; }
     ${VEINED} :is(.sound__waveform, .fullHero__waveform) .waveform::before {
       content: ""; position: absolute; inset: 0; pointer-events: none; transform: translateY(calc(var(--sc-line-row, 67%) - 67%));
       background: ${GHOST} 0 0 / 100% 100% no-repeat; transition: opacity 240ms ease, visibility 0s;
     }
     ${VEINED} :is(.sound__waveform, .fullHero__waveform) .waveform:is(.sc-big-plain, .${BIG_READY})::before { opacity: 0; visibility: hidden; transition: opacity 240ms ease, visibility 0s 240ms; }
-    /* Veins that come in while you look grow up from the line. */
     ${VEINED} .sc-big-arriving > .sc-big { transform-origin: 50% var(--sc-line-row, 67%); animation: sc-big-grow 320ms cubic-bezier(.16, 1, .3, 1); }
     @keyframes sc-big-grow { from { opacity: 0; transform: scaleY(.3); } }
     ${VEINED} :is(.waveform, [data-scl-wave-preview]) > .sc-big-lit {
@@ -380,9 +310,6 @@
   `;
   document.head.append(style);
 
-  // SoundCloud's rebuilt pages (the new song page, for one) are a separate site
-  // shown in a frame. Their waveform is an SVG of bars in a slider; the element
-  // around that slider is treated like any other big waveform here.
   const FRAMED = 'html[data-scl-veins]';
   const FRAME_WAVE = '[role="slider"]:has(> svg clipPath)';
   const FRAME_STYLES = `
@@ -390,11 +317,9 @@
     ${style.textContent.slice(style.textContent.indexOf('.sc-big { display: none;'), style.textContent.indexOf('@media (prefers-reduced-motion', style.textContent.indexOf('.sc-big { display: none;')))
       .replaceAll(VEINED, FRAMED).replaceAll(':is(.waveform, [data-scl-wave-preview]) >', '.sc-big-frame >').replaceAll('.waveform >', '.sc-big-frame >')}
     ${FRAMED} .${RACING} { transition: --sc-wf-at ${RACE_MS}ms cubic-bezier(.2, .8, .2, 1), --sc-wf-now ${RACE_MS}ms cubic-bezier(.2, .8, .2, 1); }
-    /* Its bars, line and marker make way; the slider itself stays on top and works as before. */
     ${FRAMED} :not(.sc-big-plain) > ${FRAME_WAVE} > :is(svg, [role="presentation"]) { opacity: 0 !important; }
     ${FRAMED} .sc-big-hand { position: absolute; top: calc(var(--sc-line-page, 50%) - 38%); height: 38%; left: 0; width: 1px; background: ${HAND}; opacity: 0; pointer-events: none; transition: opacity 120ms ease; }
     ${FRAMED} :not(.sc-big-plain):hover > .sc-big-hand { opacity: .7; }
-    /* A song that is loud to its last second ends softly. */
     ${FRAMED} .sc-big-frame > .sc-big-base { -webkit-mask-image: linear-gradient(90deg, #000 95%, transparent); mask-image: linear-gradient(90deg, #000 95%, transparent); }
     html:not([data-scl-veins]) :is(.sc-big, .sc-big-hand) { display: none; }
     @media (prefers-reduced-motion: reduce) { ${FRAMED} .${RACING} { transition: none; } }
@@ -408,7 +333,6 @@
       const parts = url.pathname.split('/').filter(Boolean);
       if (parts.length < 2 || parts.length > 3
           || (parts.length === 3 && !parts[2].startsWith('s-'))) return '';
-      // Preserve private-track secret links, but discard tracking parameters.
       const secret = url.searchParams.get('secret_token');
       return `https://soundcloud.com/${parts.join('/')}${secret ? `?secret_token=${encodeURIComponent(secret)}` : ''}`;
     } catch {
@@ -416,15 +340,11 @@
     }
   }
 
-  // "artist/track" for any form of a track link, with or without a secret segment.
   function trackPath(value) {
     const key = trackKey(value);
     return key ? new URL(key).pathname.split('/').filter(Boolean).slice(0, 2).join('/').toLowerCase() : '';
   }
 
-  // The bottom player, found once and reused. It sits at the very end of the
-  // page, so searching the whole page for anything in it means walking past
-  // every song drawn above it, several times a second.
   let cachedPlayer = null, playerLookedAt = 0;
   function player() {
     if (cachedPlayer?.isConnected) return cachedPlayer;
@@ -433,7 +353,6 @@
     cachedPlayer = document.querySelector('.playControls');
     return cachedPlayer;
   }
-  // Search inside the player (or, before it exists, the page).
   function inPlayer(selector) {
     return (player() || document).querySelector(selector);
   }
@@ -463,7 +382,6 @@
     });
   }
 
-  // Extract the JSON array that starts at `start`, ignoring any code after it.
   function jsonArray(text, start) {
     if (text[start] !== '[') return null;
     let depth = 0, inString = false, escaped = false;
@@ -496,14 +414,13 @@
         const track = entries.filter(entry => entry?.hydratable === 'sound').map(entry => entry.data)
           .find(item => item?.waveform_url && wanted.has(trackPath(item.permalink_url)));
         if (track) return track;
-      } catch { /* An unrelated or incomplete hydration script is not track data. */ }
+      } catch { }
     }
     throw new Error('Track waveform unavailable');
   }
 
   function waveformURL(value) {
     const url = new URL(value);
-    // Some tracks point at the PNG rendering. The same waveform is also served as JSON.
     if (url.hostname === 'wave.sndcdn.com' && url.pathname.endsWith('.png')) {
       url.pathname = url.pathname.replace(/\.png$/, '.json');
     }
@@ -523,8 +440,6 @@
     return data.samples.map(value => value / scale);
   }
 
-  // The waveform address published by the Likes & Long Lists script for the
-  // song that is starting. Avoids downloading the song's whole web page.
   function hintElement() {
     return document.getElementById('sc-waveform-hints');
   }
@@ -539,11 +454,8 @@
     }
   }
 
-  // Waveforms kept between visits, one byte per point. Kept whole: shrinking
-  // them (as older versions did, to 1,000 peaks) smoothed short pauses away.
   const canStore = typeof GM_getValue === 'function' && typeof GM_setValue === 'function';
   function encodeSamples(values) {
-    // Longer waveforms are reduced the same way the bars are, keeping their pauses.
     const kept = values.length > STORE_BUCKETS ? waveformHeights(values, STORE_BUCKETS) : values;
     let binary = '';
     for (let index = 0; index < kept.length; index++) {
@@ -552,7 +464,6 @@
     return STORE_FORMAT + btoa(binary);
   }
   function decodeSamples(text) {
-    // Saved by an older version, at a coarser resolution: download it again.
     if (!text.startsWith(STORE_FORMAT)) return null;
     const binary = atob(text.slice(STORE_FORMAT.length));
     if (binary.length < 2) return null;
@@ -584,13 +495,8 @@
       }
       GM_setValue('wf-index', order);
       sweepOrphans(order);
-    } catch { /* Keeping it for this visit only is fine. */ }
+    } catch { }
   }
-  // Two tabs saving at the same moment can each write the index without the
-  // other's song, leaving a saved waveform that no index lists (and so is
-  // never removed). Now and then (on the first save of a visit, then every
-  // SWEEP_EVERY saves), those are removed; a song removed by mistake is
-  // simply downloaded again.
   let savesSinceSweep = Infinity;
   function sweepOrphans(order) {
     if (typeof GM_listValues !== 'function' || typeof GM_deleteValue !== 'function') return;
@@ -634,15 +540,11 @@
       check();
     });
   }
-  // The song's waveform from memory, from the saved copy, or downloaded.
-  // Started as early as the click, and shared with the normal load after it.
   function fetchSamples(key) {
     const known = cache.get(key) || storedSamples(key);
     if (known) { remember(key, known); return Promise.resolve(known); }
     if (inflight.has(key)) return inflight.get(key);
     const promise = (async () => {
-      // Give the Likes & Long Lists script a moment to publish this song's
-      // waveform address, if it is installed, before downloading the page.
       if (hintElement()) await waitForHint(key, HINT_WAIT);
       const values = await downloadWaveform(key);
       storeSamples(key, values);
@@ -658,7 +560,6 @@
     attempts++;
     try {
       const result = await fetchSamples(key);
-      // Track changes can finish loading out of order.
       if (token !== generation || activeTrack() !== key) return;
       samples = result;
       failed = false;
@@ -667,7 +568,6 @@
     } catch {
       if (token === generation) {
         retryAt = Date.now() + 30000;
-        // Show SoundCloud's own timeline while the waveform cannot be loaded.
         failed = true;
         queueMicrotask(tick);
       }
@@ -676,7 +576,6 @@
     }
   }
 
-  // A color the canvas accepts, or the fallback for invalid or fully transparent values.
   function usableColor(value, fallback) {
     const memoKey = `${value}|${fallback}`;
     if (colorMemo.has(memoKey)) return colorMemo.get(memoKey);
@@ -694,7 +593,6 @@
     return result;
   }
 
-  // A color as [r, g, b, a], via the canvas (which accepts any CSS color).
   function rgba(color) {
     if (!probe) return [128, 128, 128, 1];
     probe.fillStyle = '#000000';
@@ -711,15 +609,12 @@
     const primary = styles.getPropertyValue('--primary-rgb').trim();
     const gray = usableColor(primary ? `rgba(${primary}, 0.45)` : '', usableColor(textGray, FALLBACK_GRAY));
     const orange = usableColor(getComputedStyle(bar).backgroundColor, FALLBACK_ORANGE);
-    // The played bars get a little depth: the accent at the bottom, a lighter
-    // tone of it at the top.
     const [r, g, b] = rgba(orange);
     const lift = value => Math.round(value + (255 - value) * 0.28);
     const [ir, ig, ib] = rgba(gray);
     const veined = isVeined();
     return {
       veined,
-      // Threads cover far less than bars, so what is to come can stay faint.
       gray: veined ? `rgba(${ir}, ${ig}, ${ib}, 0.41)` : gray,
       orange,
       highlight: `rgb(${lift(r)}, ${lift(g)}, ${lift(b)})`,
@@ -734,7 +629,6 @@
     observedBar = null;
     cancelAnimationFrame(frame);
     frame = 0;
-    // Finish a glide in progress, so a rebuilt player continues from its end.
     if (morph) { shown = morph.to; veinMix = glideVeins(morph.veins, morph.seed, 1); morph = null; }
     wrapper?.classList.remove(READY, LOADING);
     timeline?.classList.remove(PLAYER);
@@ -756,32 +650,27 @@
   }
 
   function progressRatio(bar) {
-    // SoundCloud normally sets the bar's width as a percentage; read it without forcing layout.
     const inline = bar.style.width.trim();
     if (inline.endsWith('%')) {
       const percent = parseFloat(inline);
       if (Number.isFinite(percent)) return Math.max(0, Math.min(1, percent / 100));
     }
     const width = wrapperWidth || wrapper.getBoundingClientRect().width;
-    // While you scrub it is in pixels.
     if (inline.endsWith('px') && width > 0) return Math.max(0, Math.min(1, parseFloat(inline) / width));
     return width > 0 ? Math.max(0, Math.min(1, bar.getBoundingClientRect().width / width)) : 0;
   }
 
   let lastNow = '';
-  let scrubbing = false, scrubbed = -Infinity; // Dragging along the player's waveform, and when that last was.
+  let scrubbing = false, scrubbed = -Infinity;
   function updateProgress() {
     if (!wrapper || !played?.isConnected || !observedBar?.isConnected) return;
     const progress = progressRatio(observedBar);
     const pointing = hoverRatio !== null && wrapper.classList.contains(HOVERING) ? hoverRatio : null;
-    // Pointing behind the playhead: what you would skip back over fades out.
     const playedTo = pointing === null ? progress : Math.min(progress, pointing);
     const clip = `inset(0 ${((1 - playedTo) * 100).toFixed(2)}% 0 0)`;
     if (clip !== lastClip) {
       played.style.clipPath = clip;
       lastClip = clip;
-      // The light's front, for the styles above. After a jump it races there.
-      // While you scrub, and just after, it stays right under the pointer.
       if (timeline?.classList.contains('is-dragging')) scrubbed = performance.now();
       const direct = scrubbing || performance.now() - scrubbed < 400;
       const racing = !direct && Math.abs(progress - lastProgress) > 0.015;
@@ -795,7 +684,6 @@
       moveBig(progress, racing, direct);
       lastProgress = progress;
     }
-    // The light stays with the song, also while you point at an earlier spot.
     const nowAt = `${(progress * 100).toFixed(2)}%`;
     if (nowAt !== lastNow) { wrapper.style.setProperty('--sc-wf-now', (lastNow = nowAt)); placeNeedle(progress); }
     if (hoverLayer) {
@@ -811,9 +699,6 @@
     }
   }
 
-  // ---- Pointing at the waveform ----
-  // Seconds shown by one of the player's clocks; negative when it shows the
-  // time remaining ("-2:31").
   function clockSeconds(element) {
     const text = element?.querySelector('[aria-hidden="true"]')?.textContent || element?.textContent || '';
     const match = text.match(/(-)?((?:\d+:)?\d+:\d{2})/);
@@ -821,7 +706,6 @@
     const seconds = match[2].split(':').reduce((total, value) => total * 60 + Number(value), 0);
     return match[1] ? -seconds : seconds;
   }
-  // The song's length, also when SoundCloud shows the time remaining instead.
   let durationKey, durationAt = -Infinity, durationValue;
   function songLength() {
     const now = performance.now();
@@ -854,7 +738,6 @@
     const text = Number.isFinite(length) && length > 0 ? clockText(hoverRatio * length) : '';
     if (timeTag.textContent !== text) timeTag.textContent = text;
     timeTag.style.display = text ? '' : 'none';
-    // Keep the tag inside the waveform without measuring it (digits are fixed-width).
     const half = (text.length * 6.2 + 10) / 2;
     timeTag.style.transform = `translateX(${Math.round(Math.max(0, Math.min(width - 2 * half, x - half)))}px)`;
   }
@@ -869,7 +752,6 @@
     hoverWatched.add(target);
     target.addEventListener('pointermove', event => {
       if (event.pointerType !== 'mouse' || target !== wrapper) return;
-      // Measured once per visit of the pointer, not on every move.
       if (!hoverRect) hoverRect = target.getBoundingClientRect();
       if (!hoverRect.width) return;
       hoverRatio = Math.max(0, Math.min(1, (event.clientX - hoverRect.left) / hoverRect.width));
@@ -879,7 +761,7 @@
       if (event.button === 0 && target === wrapper) { scrubbing = true; scrubbed = performance.now(); }
     }, { passive: true });
     target.addEventListener('pointerleave', () => {
-      if (scrubbing) return; // SoundCloud keeps following the pointer, so the line and time do too.
+      if (scrubbing) return;
       hoverRatio = null;
       hoverRect = null;
       scheduleHover();
@@ -903,33 +785,16 @@
     scheduleHover();
   }
   for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, endScrub, true);
-  // Dragging off the waveform must not select text on the page.
   document.addEventListener('selectstart', event => { if (scrubbing) event.preventDefault(); }, true);
 
-  // Real waveform, fitted to the number of bars without hiding its pauses.
-  // Showing the loudest moment of each bar's stretch (as before) let one loud
-  // beat next to a break fill the break in, so stops, breakdowns and the
-  // silence before a drop disappeared. Now:
-  //  1. Dips much narrower than a bar (the short gaps between beats) are
-  //     filled in from the music on either side, so busy passages stay solid
-  //     instead of ragged. Wider dips keep their exact shape and position.
-  //  2. Each bar averages its whole stretch, every moment counting by how much
-  //     of the stretch it covers, with quiet moments weighing more than in a
-  //     plain average. A pause filling a third of a bar visibly lowers it;
-  //     a longer one takes the bar down to the floor.
-  //  3. The bars are scaled so the tallest matches the song's loudest moment,
-  //     as before, so quiet songs still look quiet.
   function waveformHeights(values, count) {
     const total = values.length;
     const heights = new Float32Array(count);
     if (!total || !count) return heights;
-    const span = total / count; // Points per bar (less than one when bars outnumber points).
+    const span = total / count;
     const level = Float32Array.from(values, value => value || 0);
     let loudest = 0;
     for (let index = 0; index < total; index++) loudest = Math.max(loudest, level[index]);
-    // 1. Fill short gaps: lift each point to the loudest point near it, then
-    // lower it to the quietest of those lifted points. Gaps up to twice the
-    // reach wide are filled; wider ones come back unchanged.
     const reach = Math.round(span * GAP_FILL / 2);
     if (reach > 0) {
       const lifted = new Float32Array(total);
@@ -946,9 +811,6 @@
         level[index] = low;
       }
     }
-    // 2. Average each bar's stretch; a point straddling two bars counts
-    // partly in each. Averaging square roots (and squaring the result) lets
-    // quiet moments pull a bar down more than a plain average would.
     let tallest = 0;
     for (let index = 0; index < count; index++) {
       const start = index * span, end = start + span;
@@ -962,15 +824,12 @@
       heights[index] = weight > 0 ? (sum / weight) ** 2 : 0;
       tallest = Math.max(tallest, heights[index]);
     }
-    // 3. Keep the song's overall loudness.
     if (tallest > 0) {
       const scale = loudest / tallest;
       for (let index = 0; index < count; index++) heights[index] = Math.min(1, heights[index] * scale);
     }
     return heights;
   }
-  // Placeholder: a calm, waveform-like shape that is the same every time for
-  // a given song, so it does not flicker while the real one loads.
   function placeholderHeights(key, count) {
     let seed = 2166136261;
     for (let index = 0; index < key.length; index++) seed = Math.imul(seed ^ key.charCodeAt(index), 16777619);
@@ -991,9 +850,6 @@
     }
     return heights;
   }
-  // Very brief pauses in otherwise steady music. They do not shape the veins:
-  // the gap is bridged, and the veins break off there and grow back instead.
-  // Returns the bridged values and where to cut (0-1 across).
   function bridgePauses(values) {
     const total = values.length, step = Math.max(1, Math.round(total / 300)), count = Math.floor(total / step);
     const bars = new Float32Array(count);
@@ -1005,8 +861,6 @@
       for (let i = 0; i < around; i++) scratch[i] = bars[start + i];
       return scratch.sort()[around >> 1];
     }
-    // Loud on both sides, about equally, and without holes of its own: a choppy
-    // passage, a change of section or a fade-out is not a pause.
     function steady(start, level) {
       let low = 0;
       for (let i = 0; i < around; i++) if (bars[start + i] < level * .72 && ++low > 1) return false;
@@ -1021,16 +875,13 @@
       const after = end, right = middle(after);
       if (Math.min(left, right) < Math.max(left, right) * 0.7 || !steady(before, left) || !steady(after, right)) { i = end - 1; continue; }
       const level = Math.min(left, right);
-      // As deep as it really gets, wherever the steps happen to fall.
       let lowest = 1;
       for (let at = (i - 1) * step + 1; at < end * step; at++) {
         let sum = 0;
         for (let j = 0; j < step; j++) sum += values[at + j] || 0;
         lowest = Math.min(lowest, sum / step);
       }
-      // Only when the music all but stops: a dip that stays audible is just a dip.
       if (lowest > level * 0.36) { i = end - 1; continue; }
-      // To the sample, since a step is a good part of so short a pause.
       const loud = (at, least) => (values[at - 1] || 0) + (values[at] || 0) + (values[at + 1] || 0) >= least * 3;
       let from = i * step, to = end * step;
       if (step > 1) {
@@ -1040,8 +891,6 @@
       cuts.push({ from: from / (count * step), to: to / (count * step), left, right, first: i * step, last: end * step });
       i = end - 1;
     }
-    // Music that stops again and again has a rhythm there, not pauses: four or
-    // more close together are left as they are.
     const runs = [];
     for (const cut of cuts) {
       const run = runs[runs.length - 1];
@@ -1053,9 +902,7 @@
     for (const { first, last, left, right } of cuts) for (let i = first; i < last; i++) bridged[i] = left + (right - left) * (i - first + 0.5) / (last - first);
     return { values: bridged, cuts };
   }
-  const veinCuts = new Map(); // The bottom player's: drawing (seed) -> its cuts.
-  // Waveform sample arrays are immutable. Share the pause analysis with the
-  // settings preview and reuse it after a resize. Do not pin evicted songs.
+  const veinCuts = new Map();
   const pauseCache = new WeakMap();
   function pausesFor(samples) {
     let result = pauseCache.get(samples);
@@ -1073,13 +920,7 @@
     }
     return real ? waveformHeights(source.samples, count) : placeholderHeights(source?.key || '', count);
   }
-  // For the veins: the song as sections. Finds where the energy shifts and
-  // stays shifted, gives each section a height by comparing it with the song's
-  // other sections, and closes to the line between them. Only differences
-  // within the song count, so it works for songs that are loud throughout.
   function sectionHeights(values, count) {
-    // Plain averages, so the gaps between beats count: in a loud song they are
-    // most of what tells a lighter section from a heavier one.
     const energy = new Float32Array(count);
     for (let index = 0; index < count; index++) {
       const start = Math.floor(index * values.length / count);
@@ -1088,8 +929,6 @@
       for (let point = start; point < end; point++) sum += values[point] || 0;
       energy[index] = sum / (end - start);
     }
-    // The split into sections that fits best, where every extra section has to
-    // explain a fair share of how much the song varies.
     const sums = new Float64Array(count + 1), squares = new Float64Array(count + 1);
     for (let index = 0; index < count; index++) {
       sums[index + 1] = sums[index] + energy[index];
@@ -1101,7 +940,6 @@
     cost[0] = 0;
     for (let to = shortest; to <= count; to++) {
       cost[to] = spreadOf(0, to) + price;
-      // No feasible partition ends before the shortest permitted section.
       for (let from = shortest; from <= to - shortest; from++) {
         const total = cost[from] + spreadOf(from, to) + price;
         if (total < cost[to]) { cost[to] = total; cameFrom[to] = from; }
@@ -1113,8 +951,6 @@
       sections.unshift({ from, to, mean: (sums[to] - sums[from]) / (to - from) });
       if (from >= to) break;
     }
-    // A pause shorter than the shortest section still ends when the music
-    // returns: give back what was only taken to make up the length.
     for (let index = 1; index < sections.length - 1; index++) {
       const quiet = sections[index], before = sections[index - 1], after = sections[index + 1];
       if (quiet.to - quiet.from > shortest + 1 || quiet.mean > 0.75 * Math.min(before.mean, after.mean)) continue;
@@ -1124,22 +960,17 @@
       while (quiet.to - quiet.from > 2 && energy[quiet.from] > loud(before.mean)) before.to = ++quiet.from;
       for (const section of [before, quiet, after]) section.mean = (sums[section.to] - sums[section.from]) / (section.to - section.from);
     }
-    // Heights: half by how far apart the sections are, half by their order.
     const means = sections.map(section => section.mean).sort((a, b) => a - b);
     const least = means[0], most = means[means.length - 1], range = Math.max(most - least, 0.0001);
     const result = new Float32Array(count);
     for (const { from, to, mean } of sections) {
       const order = means.length > 1 ? means.indexOf(mean) / (means.length - 1) : 1;
       const apart = means.length > 1 ? (mean - least) / range : 1;
-      // Only real quiet goes all the way down to the line.
       const audible = Math.min(1, mean / Math.max(0.0001, 0.25 * most));
-      // An S-curve pushes the lighter and heavier sections away from each other.
       const place = 0.5 * order + 0.5 * apart, pushed = (place * place * (3 - 2 * place)) ** 1.35;
       const height = (0.13 + 0.87 * pushed) * audible;
       for (let index = from; index < to; index++) {
-        // Some of what happens inside the section, such as a build-up.
         const inside = Math.max(-0.3, Math.min(0.3, (energy[index] - mean) / range * 0.4)) * height;
-        // Pinch where one section meets the next.
         const edge = Math.min(from ? index - from + 0.5 : Infinity, to < count ? to - index - 0.5 : Infinity);
         result[index] = Math.max(0, Math.min(1, height + inside)) * (1 - 0.8 * Math.exp(-((edge / 1.6) ** 2)));
       }
@@ -1147,11 +978,6 @@
     return result;
   }
 
-  // Draw the layers from bar heights: grey for what is still to come, orange
-  // for what has played, faded orange for the jump preview. Playback itself
-  // only moves clips; nothing is redrawn while a song plays.
-  // Hover uses the played bitmap with a separate CSS clip and opacity.
-  // Do not touch its backing store until a pointer actually needs it.
   function copyHover() {
     if (hoverLayer.width !== played.width) hoverLayer.width = played.width;
     if (hoverLayer.height !== played.height) hoverLayer.height = played.height;
@@ -1166,8 +992,6 @@
     if (geometry.veined) { drawVeins(heights); return; }
     const { pixelWidth, pixelHeight, unit, baseline, count, gray, orange, highlight } = geometry;
     const maxHeight = baseline - 2 * unit;
-    // Both layers share the outline. Reuse the horizontal coordinates and
-    // corner radii across the entire morph, including high-DPI redraws.
     if (!geometry.columns) {
       geometry.columns = Array.from({ length: count }, (_, i) => {
         const x = Math.round(i * pixelWidth / count);
@@ -1213,20 +1037,12 @@
     if (hoverLayer && hoverRatio !== null && wrapper?.classList.contains(HOVERING)) copyHover();
   }
 
-  // The same heights as veins: a line flows along the bottom and sprigs of fine
-  // branches grow from it, wandering, forking and thinning out to nothing.
-  // Each sprig stands as tall as the music around it is loud. Where the song
-  // falls silent only the line is left.
-  // Every song has a drawing of its own, worked out from its address, so it
-  // looks the same each time you play it.
   function veinSeed(key) {
     const name = trackPath(key || '') || key || '';
     let hash = 2166136261;
     for (let index = 0; index < name.length; index++) hash = Math.imul(hash ^ name.charCodeAt(index), 16777619);
     return hash | 0;
   }
-  // The drawings on screen and how far each has grown (0-1): one, or two while
-  // the last song's veins sink back and the next song's come up.
   let veinMix = [];
   function settleVeins(key) { veinMix = [{ seed: veinSeed(key), grown: 1 }]; }
   function glideVeins(from, target, eased) {
@@ -1234,10 +1050,7 @@
     return start.map(({ seed, grown }) => ({ seed, grown: grown + ((seed === target ? 1 : 0) - grown) * eased }))
       .filter(entry => entry.grown > 0.001);
   }
-  // A song's sprigs for a player of this width (in CSS pixels).
   const veinPlans = new Map();
-  // `rich` is for the big waveforms: longer, heavier strands that fork more,
-  // with fine capillaries between them.
   function planVeins(width, song, rich = false, look = looks.bar) {
     const { density, forks, curl, waves, clumps } = look;
     const name = `${width}:${song}:${rich}:${look.growth}`;
@@ -1254,15 +1067,11 @@
       return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
     };
     const random = dice(song);
-    // What differs from song to song: how close the sprigs stand, how far they
-    // reach, how often they fork and where the line sways.
     const spacing = (9 + random() * 5) * (rich ? 1.35 : 1), reachOut = (78 + random() * 34) * (rich ? 1.35 : 1);
     const forking = (0.03 + random() * 0.03) * (rich ? 1.7 : 1), deepest = rich ? 3 : 2, weight = rich ? 0.95 * (0.6 + 0.8 * random()) : 0.7;
     const phase = random() * 6.28, phase2 = random() * 6.28;
     const flow = x => 1.1 * Math.sin(x / 47 + phase) + 0.6 * Math.sin(x / 19 + phase2);
     const sprigs = [];
-    // Strands have different characters: most sweep up and settle, some start
-    // low and curl upwards, some leap up and arch over, some wave.
     const SWEEP = { start: 1, settle: 0.3, turn: 0.05, wave: 0.04 };
     const CURL = { start: 0.3, settle: 1.9, turn: 0.034, wave: 0.02 };
     const ARCH = { start: 1.5, settle: -0.15, turn: 0.06, wave: 0.02 };
@@ -1270,24 +1079,20 @@
     const dices = random;
     const grow = (sprig, x, y, angle, length, thickness, level, parent = null, random = dices) => {
       const { settle: rest, turn, wave } = sprig.kind;
-      // A fork on the big waveforms first runs along inside the strand it leaves.
       const shared = rich && parent ? parent.points.slice(-7, -1).map(point => [...point]) : [];
       const points = [...shared, [x, y]], thread = { points, thickness, level, parent, joint: shared.length };
       let settle = sprig.lean * rest * (0.5 + random());
-      // Straight on, or further round than usual.
       if (curl !== 1) { const straight = sprig.lean * sprig.kind.start; settle = straight + (settle - straight) * curl; }
       const over = Math.max(0, curl - 1), steepest = 0.85 + 0.42 * over, lowest = -0.5 - 0.6 * over, bend = turn * (1 + 0.5 * over);
       const steps = length / 3;
       for (let step = 0; step < steps; step++) {
         angle += (settle - angle) * bend + (random() - 0.5) * 0.13 * waves + wave * waves * Math.sin(step / 5 + level * 2);
-        angle = Math.max(lowest, Math.min(steepest, angle)); // Never hooks back on itself.
+        angle = Math.max(lowest, Math.min(steepest, angle));
         x += Math.cos(angle) * 3;
         y = Math.max(0, y + Math.sin(angle) * 3);
         points.push([x, y]);
         const roll = level < deepest && step > 3 ? random() : 1;
         if (roll < forking * Math.max(1, forks)) {
-          // Forks beyond the usual draw on dice of their own, and those there is
-          // no wish for grow unseen: so the rest of the drawing stays as it is.
           const own = roll < forking ? random : dice(song ^ (roll * 4294967296));
           grow(roll < forking * forks ? sprig : { ...sprig, threads: [] }, x, y, angle + (own() < 0.5 ? 0.42 : -0.36), length * (0.45 + own() * 0.25), thickness * 0.7, level + 1, thread, own);
         }
@@ -1299,14 +1104,12 @@
       const kind = pickKind < 0.28 ? CURL : pickKind < 0.28 + 0.18 ? ARCH : pickKind < 0.28 + 0.34 ? WAVE : SWEEP;
       const sprig = { root, kind, lean, threads: [], length: 0, stratum: 0.74 + random() * 0.4 };
       grow(sprig, 0, 0, lean * kind.start, reachOut * (0.6 + random() * 0.8), rich ? (random() < 0.3 ? 1.75 : 0.85) * weight : weight, 0);
-      // Same height for all, then a little shorter or taller each.
       let top = 1;
       for (const { points } of sprig.threads) for (const [x, y] of points) { top = Math.max(top, y); sprig.length = Math.max(sprig.length, x); }
       const scale = (0.78 + 0.27 * random()) / Math.max(top, 7);
       for (const thread of sprig.threads) for (const point of thread.points) point[1] *= scale;
       sprigs.push(sprig);
     }
-    // Capillaries: short, fine, and close together.
     for (let root = 2; rich && root < width - 8; root += 5 * (0.4 + random() * 1.2) / density) {
       const lean = 0.3 + random() * 0.45, kind = [CURL, CURL, SWEEP, ARCH, WAVE][Math.floor(random() * 5)];
       const sprig = { root, kind, lean, threads: [], length: 0, stratum: 0.45 + random() * 0.7, hair: true };
@@ -1318,7 +1121,6 @@
       sprigs.push(sprig);
     }
     if (clumps !== 1) {
-      // Evenly in a row, or gathered in tufts.
       const spot = n => { const value = Math.sin((n + (song >>> 0) % 877) * 91.173) * 43758.5453; return value - Math.floor(value); }, apart = 66 + 30 * spot(0.5);
       for (const kind of [sprigs.filter(sprig => !sprig.hair), sprigs.filter(sprig => sprig.hair)]) kind.forEach((sprig, index) => {
         const { root } = sprig;
@@ -1336,7 +1138,7 @@
     veinPlans.set(name, plan);
     return plan;
   }
-  const TIERS = [1, 0.9, 0.8]; // Main strands, their forks, and the forks of those.
+  const TIERS = [1, 0.9, 0.8];
   const fadeAt = (fades, height) => {
     const last = fades.length - 1;
     for (let i = 1; i <= last; i++) if (height <= fades[i][0]) {
@@ -1345,18 +1147,10 @@
     }
     return fades[last][1];
   };
-  // Strands that come loose. At every big drop some of those that reach the
-  // edge lift away, a few fall, and the rest thin out, so that the space after
-  // the drop is open. Along steady stretches a strand lifts away now and then.
-  // Shortens or removes the strands concerned and returns the loose ends.
-  // In low waveforms, as in lists, they are shorter and fewer (`size` below 1):
-  // at full length they would lie across the gaps and hide the song's shape.
-  // Everywhere they are as big as the peak they leave: short and low from a
-  // small one, at full length only from one that is both long and loud.
   function breakAway(placed, ceiling, width, seed, lofty = 1, wild = 1, size = 1) {
     const loose = [], edges = [];
     const chance = n => { const value = Math.sin((n + (seed >>> 0) % 997) * 12.9898) * 43758.5453; return value - Math.floor(value); };
-    const whole = size < 1 ? 90 : 150; // How long a peak has to be for that, in CSS pixels.
+    const whole = size < 1 ? 90 : 150;
     const peakAt = (x, tall) => {
       let from = x, to = x;
       while (from > 0 && x - from < whole && ceiling[from - 1] > tall * 0.5) from--;
@@ -1368,10 +1162,8 @@
       const [startX, startUp] = strand.spots[at], before = strand.spots[Math.max(0, at - 4)];
       const luck = [1, 2, 3, 4].map(part => chance(dice * 31 + number * 7 + part));
       const length = room * size * (0.65 + 0.7 * luck[0]);
-      // Most sag a little and then curl upwards; about one in five arches over.
       const arches = luck[3] < 0.2, power = 1.5 + 1.1 * luck[2], sag = arches ? 0 : 0.03 + 0.09 * luck[1];
       const rise = lift * lofty * size * (0.75 + 0.5 * luck[1]);
-      // It leaves in the direction the strand was going, then bends its own way.
       const going = Math.max(0, Math.min(0.09, (startUp - before[1]) / Math.max(1, startX - before[0]))), bend = Math.min(8, 0.15 / Math.max(0.001, going));
       const spots = [];
       for (let along = 0; along <= length && startX + along < width; along += 2) {
@@ -1387,15 +1179,12 @@
     for (let x = 12; x < width - 46; x++) {
       const here = ceiling[x], after = ceiling[x + 22];
       if (here < 0.3 || after > here * 0.62 || here - after < 0.16) continue;
-      // The edge itself: where it starts to fall away from its highest point.
       let edge = x, top = here;
       while (edge < x + 30 && ceiling[edge] >= top * 0.86) { top = Math.max(top, ceiling[edge]); edge++; }
       drops++;
       edges.push(edge);
-      // How far the open space after the drop goes.
       let room = 14;
       while (room < 90 && edge + room < width && ceiling[edge + room] < top * 0.6) room++;
-      // Thin out what grows in it, a whole sprig at a time.
       for (let index = placed.length - 1; index >= 0; index--) {
         const { spots, sprig, root } = placed[index];
         if (root > edge - 4 && root < edge + room - 8 && chance(sprig * 3 + 0.5) > 0.35) placed.splice(index, 1);
@@ -1406,7 +1195,6 @@
         if (at < 4 + (strand.source?.joint ?? 0) || strand.spots[at][1] < here * 0.3) continue;
         arriving.push({ strand, at });
       }
-      // Every strand here ended just short of the edge: let the nearest carry on.
       if (!arriving.length) {
         const near = placed.map(strand => ({ strand, at: strand.spots.length - 1 }))
           .filter(({ strand, at }) => at > 3 && edge - strand.spots[at][0] < 45 && edge > strand.spots[at][0] - 4 && strand.spots[at][1] > here * 0.2)
@@ -1419,13 +1207,12 @@
       let released = 0, falls = 0;
       arriving.forEach((arrival, order) => {
         const { strand, at } = arrival;
-        // At least one falls. Up to four fly, each a little less than the last.
         if (order % 2 === 0 && arriving.length > 1 && released < many) {
           arrival.end = Math.max(4, at - Math.round(chance(drops * 17 + order) * 4));
           arrival.broke = release({ strand, at: arrival.end }, released, reachOut, lifted(released) * big, drops);
           released++;
         } else if (falls < 3) falls++;
-        else arrival.end = Math.max(4, at - 3 + Math.round(chance(drops * 23 + order) * 5)); // Just ends here.
+        else arrival.end = Math.max(4, at - 3 + Math.round(chance(drops * 23 + order) * 5));
       });
       const falling = arriving.filter(arrival => arrival.end === undefined);
       for (let extra = 0; released < few && falling.length; extra++, released++) {
@@ -1435,17 +1222,14 @@
       for (const { strand, end, broke } of arriving) {
         if (end === undefined || end >= strand.spots.length - 1) continue;
         strand.spots.length = end + 1;
-        if (!broke) strand.full = end; // Tapers to its new end.
-        // Nothing may grow from the part that is gone.
+        if (!broke) strand.full = end;
         const last = strand.spots[end][0];
         for (let index = placed.length - 1; index >= 0; index--) {
           if (placed[index].sprig === strand.sprig && placed[index].spots[0][0] > last + 1) placed.splice(index, 1);
         }
       }
-      x = edge + 18; // On to the next drop.
+      x = edge + 18;
     }
-    // Now and then one lifts away where there is no drop.
-    // A spot that does not suit is passed over for the next one along.
     const apart = Math.min(78, width / 6) / Math.max(1, wild) * (size < 1 ? 1.7 : 1);
     for (let x = 24 + chance(3) * 30, number = 0; x < width - 40; x += 6) {
       if (ceiling[Math.round(x)] < 0.2 || edges.some(edge => x > edge - 26 && x < edge + 34)) continue;
@@ -1457,7 +1241,6 @@
       if (!passing.length) continue;
       passing.sort((a, b) => b.strand.spots[b.at][1] - a.strand.spots[a.at][1]);
       const chosen = passing[Math.min(passing.length - 1, Math.floor(chance(number * 9 + 4) * 3))];
-      // With many of them, they stay lower and run longer where it is quiet.
       const many = Math.max(0, Math.min(1, (wild - 1) * 2)), low = 1 - many * (1 - Math.min(1, 0.22 + 0.9 * ceiling[Math.round(x)]));
 const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       release(chosen, number, Math.max(12, 34 * big) * (1 + 0.7 * many), big * (0.3 + 0.3 * chance(number * 13 + 2)) * low, 70);
@@ -1466,10 +1249,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     }
     return loose;
   }
-  // A strand needs room to climb, so where the music comes in, the strands that
-  // start there are only up a good while after it. This finds each such spot and
-  // how late the strands are there: how much of them there is and how high they
-  // stand, taken together, halfway up against the music halfway up.
   function lateRises(placed, level, width) {
     const step = 3, mass = new Float32Array(Math.floor(width / step) + 1);
     for (const { spots, hair, shown, thick } of placed) {
@@ -1486,16 +1265,14 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     });
     const levelAt = x => level[Math.max(0, Math.min(width, Math.round(x)))], bulkAt = x => bulk[Math.max(0, Math.min(bulk.length - 1, Math.round(x / step)))];
     const steep = x => levelAt(x + 12) - levelAt(x - 12), rises = [];
-    for (let x = 24; x < width - 40; x++) { // At the very start there is nowhere to go.
-      if (steep(x) < 0.15 || levelAt(x - 12) > 0.66 * levelAt(x + 12)) continue; // Not for a wobble inside a loud part.
+    for (let x = 24; x < width - 40; x++) {
+      if (steep(x) < 0.15 || levelAt(x - 12) > 0.66 * levelAt(x + 12)) continue;
       let at = x;
       for (let next = x; next < Math.min(width - 12, x + 26); next++) if (steep(next) > steep(at)) at = next;
-      if (steep(at) < 0.24) { x = at + 12; continue; } // Too small to notice the delay.
-      // How long it stays loud.
+      if (steep(at) < 0.24) { x = at + 12; continue; }
       const high = Math.max(levelAt(at + 12), levelAt(at + 24));
       let end = at + 24;
       while (end < width && levelAt(end) > high * 0.62) end++;
-      // Halfway up from the strands' height before it to their usual height after it.
       let low = Infinity, up = at - 12;
       const after = [];
       for (let near = Math.max(0, at - 24); near <= at + 6; near += step) low = Math.min(low, bulkAt(near));
@@ -1507,33 +1284,18 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     }
     return rises;
   }
-  // How far to the left a sprig goes for that, by where it starts: all of it
-  // where the music comes in, then less and less along the loud stretch, so that
-  // its end stays where it is. Whole sprigs move, so the slopes stay; only what
-  // reaches the end of the loud stretch holds on to its place there.
   function earlier(rises) {
     const smooth = t => { const at = Math.max(0, Math.min(1, t)); return at * at * (3 - 2 * at); };
     return (root, x) => {
       let most = 0;
       for (const { at, end, late } of rises) {
         if (root < at - 12 || root > end) continue;
-        const over = Math.max(24, Math.min(end - at - late * 0.6 - 35, late * 5)); // What starts near the end stays.
+        const over = Math.max(24, Math.min(end - at - late * 0.6 - 35, late * 5));
         most = Math.max(most, late * smooth((root - at + 12) / 12) * (1 - smooth((root - at - late * 0.6) / over)) * (1 - smooth((x - Math.max(at + 20, end - 138)) / Math.max(30, Math.min(130, end - at - 28)))));
       }
       return most;
     };
   }
-  // Works out every strand for a waveform and returns them as paths, each with
-  // its strength and how it fades. `mix` is which drawings to use and how far
-  // each has grown; `rich` adds what only the big waveforms have room for.
-  // Keeps the big waveforms from filling up. The rows of a list are low, so there
-  // the strands are steeper, and more of them go while the rest stay stronger. A song whose strands stand close and
-  // heavy gets finer ones throughout, so that it keeps its weave and its detail;
-  // what is still too much over a stretch goes as whole sprigs, forks and all.
-  // Some sprigs come out of nothing in mid-air instead of from the line: what is
-  // below stays unseen, and they fade in from there. Mostly where the music
-  // comes in at once; what crosses such a spot lets go of the line before it.
-  // Sets how much of its thickness each point of a strand keeps.
   function liftOff(placed, loose, ceiling, width, seed) {
     const chance = n => { const value = Math.sin((n + (seed >>> 0) % 929) * 53.717) * 43758.5453; return value - Math.floor(value); };
     const smooth = value => { const at = Math.max(0, Math.min(1, value)); return at * at * (3 - 2 * at); };
@@ -1557,11 +1319,9 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       if (jump) from = Math.max(from, jump - 6 + 16 * dice);
       const fade = Math.max(22, (endX - from) * 0.5), off = jump && startX < jump - 24 ? jump - 14 + 8 * dice : -1;
       if (endX - from < 28) continue;
-      // Whatever carries a loose strand has to be there by then.
       if (loose.some(({ of, spots }) => spots[0][0] > off - 14 && spots[0][0] < from + fade * 0.7 && strands.some(({ source }) => source === of))) continue;
       for (const strand of strands) strand.shown = strand.spots.map(([x]) => (x < off ? smooth((off - x) / 20) : smooth((x - from) / fade)));
     }
-    // The hairs and short ones that would climb up at such a spot.
     placed.forEach((strand, index) => {
       const { spots, source, shown } = strand, startX = spots[0][0], endX = spots[spots.length - 1][0];
       const jump = shown ? undefined : jumps.find(at => startX < at + 8 && endX > at + 12), dice = chance(index * 7 + 0.3);
@@ -1578,7 +1338,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     const crowd = Float32Array.from(load).sort()[Math.floor(columns * 0.8)];
     const slim = crowd > most ? Math.max(finest, (most / crowd) ** 0.6) : 1, top = 1.8;
     for (const strand of placed) {
-      // No strand is a slab: the heaviest are held back most, hairs hardly at all.
       const thick = strand.thick * (strand.hair ? Math.max(0.75, slim) : slim);
       strand.thick = Math.max(0.22, top * Math.tanh(thick / top));
     }
@@ -1597,10 +1356,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     }
     return placed.filter(strand => kept.has(strand.sprig));
   }
-  // Makes strands grow out of something. A main one starts as a hair running
-  // along the line, swells as it peels away, then tapers; a fork starts inside
-  // the strand it leaves and is never the thicker of the two. A fork whose
-  // strand is gone, or broke off before it, goes too.
   function graft(placed, seed, bent = false) {
     const chance = n => { const value = Math.sin((n + (seed >>> 0) % 883) * 45.164) * 43758.5453; return value - Math.floor(value); };
     const smooth = t => { const at = Math.max(0, Math.min(1, t)); return at * at * (3 - 2 * at); };
@@ -1613,14 +1368,13 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       if (source.parent) {
         const parent = grafted.get(source.parent), joint = spots[Math.min(last, source.joint)][0];
         if (!parent || joint > parent.endX - 1) continue;
-        // How thick the other one is where they part.
         let near = 0;
         while (near < parent.drawn.length - 1 && parent.drawn[near][0] < joint) near++;
         const own = Math.min(thick, parent.girth[near] * 0.86);
         drawn = spots;
         girth = spots.map(([x]) => own * (0.1 + 0.9 * smooth((x - startX) / Math.max(4, (joint - startX) * 1.9))) * (1 - 0.88 * Math.max(0, x - joint) / Math.max(1, whole)));
       } else {
-        const peel = Math.min((strand.hair ? 7 : 15) + (strand.hair ? 6 : 15) * chance(strand.sprig), (endX - startX) * 0.4, bent ? Math.max(3, 0.45 * (spots.reduce((top, spot) => (spot[1] > top[1] ? spot : top))[0] - startX)) : Infinity), lead = peel * 1.3; // Off the line before it arches over.
+        const peel = Math.min((strand.hair ? 7 : 15) + (strand.hair ? 6 : 15) * chance(strand.sprig), (endX - startX) * 0.4, bent ? Math.max(3, 0.45 * (spots.reduce((top, spot) => (spot[1] > top[1] ? spot : top))[0] - startX)) : Infinity), lead = peel * 1.3;
         let after = 0;
         while (after < last && spots[after][0] < startX + peel) after++;
         const [joinX, joinUp] = spots[after], from = Math.max(0, startX - lead), span = Math.max(4, joinX - from);
@@ -1637,14 +1391,12 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
   }
   function layVeins(heights, { width, unit, line, reach, mix, cuts = [], rich = null, look = looks.big }) {
     const count = heights.length;
-    // Loudness per CSS pixel, fading in and out at the ends.
     const swing = new Float32Array(width + 1);
     for (let x = 0; x <= width; x++) {
       const at = Math.max(0, Math.min(count - 1, x / width * count - 0.5));
       const left = Math.floor(at), right = Math.min(count - 1, left + 1);
       swing[x] = heights[left] + (heights[right] - heights[left]) * (at - left);
     }
-    // A sliding sum keeps the same clipped windows at both ends.
     const blur = (values, radius) => {
       const out = new Float32Array(values.length);
       let left = 0, right = 0, sum = 0;
@@ -1655,18 +1407,14 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       }
       return out;
     };
-    const soft = look.detail < 1 ? 1 + 5 * (1 - look.detail) : 1 - 0.6 * (look.detail - 1); // Fewer details: softer outlines.
+    const soft = look.detail < 1 ? 1 + 5 * (1 - look.detail) : 1 - 0.6 * (look.detail - 1);
     const level = blur(swing, Math.round(2 * soft));
-    // The most a vein may rise: just over the section it is in, with the
-    // pinches between sections rounded into soft valleys.
     const ceiling = blur(blur(swing, Math.round(3 * soft)), Math.round(3 * soft))
       .map((value, x) => Math.min(1, value * 1.12, x / 14, (width - x) / 24));
     const pick = (values, x) => values[Math.max(0, Math.min(width, Math.round(x)))];
     const plans = mix.map(({ seed, grown }) => ({ ...planVeins(width, seed, !!rich, look), grown, seed }));
     const grownAll = plans.reduce((sum, plan) => sum + plan.grown, 0);
-    // How far the line swings: up to a tenth or so of its height.
     const swinging = look.sway <= 1 ? look.sway : 1 + (look.sway - 1) * Math.max(3, line * 0.085);
-    // The line itself may follow the music: up with it, or down under it.
     let rises = null;
     const { climb } = look, under = rich ? rich.below * (climb < 0 ? 1 + 0.75 * climb : 1) : 0;
     if (rich && climb) {
@@ -1679,26 +1427,18 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       for (let i = 0; i < plans.length; i++) sum += plans[i].flow(x) * plans[i].grown;
       return line + sum / grownAll * swinging - (rises ? pick(rises, x) : 0);
     };
-    // The big ones ask for this tens of thousands of times: look it up there.
     const swayAt = rich && new Float32Array(width + 60);
     if (swayAt) for (let x = 0; x < swayAt.length; x++) swayAt[x] = sway(x);
     const flow = rich ? x => { const at = Math.max(0, x), left = at | 0; return swayAt[left] + (swayAt[left + 1] - swayAt[left]) * (at - left); } : sway;
-    // Brief pauses: every strand thins out to a fine tip at a spot of its own,
-    // and comes back from one a little further on. Which spot follows from where
-    // the strand starts and ends. Only the line runs on.
     let holes = [];
     const spread = Math.max(6, Math.min(15, reach * 0.12));
-    const fold = value => Math.abs((value % 2 + 2) % 2 - 1); // Even over 0-1, without jumps.
+    const fold = value => Math.abs((value % 2 + 2) % 2 - 1);
     const breaks = points => {
       const first = points[0][0], end = points[points.length - 1][0], found = [];
       for (const [from, to] of holes) {
         if (end < from - spread * 4 || first > to + spread * 5) continue;
         const dice = fold(first * 0.37 + end * 0.23), other = fold(first * 0.29 - end * 0.41 + 0.6), third = fold(first * 0.53 + end * 0.19 + 0.3);
-        // The breaks lie beside one another, not in one column; a few threads
-        // only thin out and hold on across.
-        // They leave softly, and are back all at once when the music is.
         const back = 3 + 2.5 * dice, on = to - 3 + spread * 1.1 * (other - 0.6), off = Math.min(from + spread * (0.4 - 1.3 * third), on - spread * (0.4 + 0.9 * third));
-        // No specks: what would only show for a moment on either side stays away.
         found.push([first > off - 9 ? first - 99 : off, spread * (0.9 + 1.3 * other), end < on + 11 ? end + 99 : on, back, third > 0.4 && third < 0.54 ? 0.34 : 0]);
       }
       return found;
@@ -1708,13 +1448,11 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       for (const [off, out, on, back, least] of found) {
         const part = x < (off + on) / 2 ? (off - x) / out : (x - on) / back;
         left = Math.min(left, Math.max(least, Math.min(1, part) > 0 ? Math.min(1, part) ** 0.8 : 0));
-        if (x > on && x < on + 60) more = Math.max(more, 0.32 * Math.exp((on - x) / 20)); // A little stronger at first.
+        if (x > on && x < on + 60) more = Math.max(more, 0.32 * Math.exp((on - x) / 20));
       }
       return left * (1 + more);
     };
-    // Thinner strands stop at a hair: anything finer breaks up into dashes.
     const girthOf = look.thick < 1 ? wide => Math.max(wide * look.thick, Math.min(wide, 0.27)) : look.thick > 1 ? wide => wide * look.thick : wide => wide;
-    // A tapering thread as one filled shape: out along one side, back along the other.
     let backX = new Float64Array(128), backY = new Float64Array(128);
     const thread = (path, points, thick) => {
       const last = points.length - 1, found = holes.length ? breaks(points) : holes;
@@ -1730,13 +1468,11 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
         backY[index] = (point[1] - ny) * unit;
       }
       for (let index = last; index >= 0; index--) path.lineTo(backX[index], backY[index]);
-      // Left open on purpose: filling closes it, and closePath() is very slow on
-      // a path that already holds many strands.
     };
     const stem = new Path2D(), tiers = TIERS.map(() => new Path2D()), free = [];
     const comeback = cuts.map(({ to, seed }) => ({ x: to * width, run: 40 + 0.7 * reach, share: 0.8 * (seed === undefined ? 1 : plans.find(plan => plan.seed === seed)?.grown || 0) }));
     const back = new Path2D(), roots = new Path2D(), hairs = new Path2D(), detail = rich && blur(rich.detail(width), 1);
-    const trunk = rich?.tall ? 1.35 : 1; // On the song page the line has more to carry.
+    const trunk = rich?.tall ? 1.35 : 1;
     for (const [offset, sway, thickness] of [[0, 0, 0.8 * trunk], [0.2, 1.4, 0.4], [-0.2, 1.9, 0.3]]) {
       const points = [];
       for (let x = 0; x <= width; x += 3) points.push([x, flow(x) + offset + sway * Math.sin(x / (31 + sway * 12) + sway * 4)]);
@@ -1747,30 +1483,25 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       let placed = [];
       let firstPeak = 0, secondPeak = 0, thirdPeak = 0;
       sprigs.forEach(({ root, threads, length, stratum, hair }, number) => {
-        // As big as the section it mostly grows in.
         let size = 0;
         for (const part of [0.08, 0.16, 0.24, 0.32, 0.4]) size += pick(hair ? detail : level, root + length * part) / 5;
         const stretch = (0.55 + 0.3 * size) * (rich?.steep ?? 1) * look.lean;
-        // Quiet sections: thinner, fainter, and with half as many sprigs.
         const thin = number % 2 ? Math.max(0, Math.min(1, (size - 0.2) / 0.25)) : 1;
         const fine = Math.min(1, size * 5) * (0.45 + 0.5 * size) * thin * Math.min(1, grown * 2);
         if (fine < 0.02) return;
         threads.forEach((source, strand) => {
           const { points, thickness, level: fork } = source;
           const spots = [];
-          // Strands come down a drop one after another, not all along one path.
-          const lag = ((number * 4.326 + (rich ? 0 : strand * 2.674)) % 1) * 13 - 3; // On the big ones a sprig stays together.
+          const lag = ((number * 4.326 + (rich ? 0 : strand * 2.674)) % 1) * 13 - 3;
           for (const [x, y] of points) {
             const at = root + x * stretch;
             if (at < 0) continue;
             if (at > width) break;
-            // Each sprig has its own headroom, so the tops do not all run along one edge.
             const own = Math.max(0.001, y * size * 1.4), limit = Math.max(0.001, Math.min(pick(ceiling, at - lag) * stratum, at / 14, (width - at) / 24));
             const up = (own ** -4 + limit ** -4) ** -0.25;
             spots.push([at, up]);
           }
           if (spots.length <= 4) return;
-          // Preserve the previous sample while smoothing in place.
           let peak = Math.max(spots[0][1], spots[spots.length - 1][1]);
           for (let pass = 0; pass < 2; pass++) {
             let previous = spots[0][1];
@@ -1787,8 +1518,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
           placed.push({ spots, tier: size < 0.4 || hair ? 2 : Math.min(2, fork), hair, thick: thickness * fine * (rich?.bold ?? 1), full: spots.length - 1, sprig: number, root, source, rank: hair ? fork - 1 : fork });
         });
       });
-      // Every song's peaks end at the same height: measured by its third tallest
-      // vein, so that one odd strand cannot hold the others down.
       const full = Math.max(0.001, placed.length >= 3 ? thirdPeak : placed.length === 2 ? secondPeak : firstPeak);
       for (const { spots } of placed) for (const spot of spots) {
         const up = spot[1] / full;
@@ -1801,7 +1530,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
         placed = graft(placed, seed, look.curl !== 1 || look.waves !== 1 || look.lean !== 1);
         const there = new Map(placed.map(strand => [strand.source, strand]));
         loose = loose.filter(({ of, spots }) => there.has(of) && spots[0][0] <= there.get(of).endX + 4);
-        // Whatever carries a loose strand stays solid up to where it leaves.
         for (const { of, spots: [[startX]] } of loose) {
           const { spots, girth } = there.get(of), firstX = spots[0][0], firm = Math.max(0.36, Math.min(0.46, Math.max(...girth)));
           for (let at = 0; at < spots.length && spots[at][0] <= startX + 2; at++) {
@@ -1811,12 +1539,9 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
         }
       }
       liftOff(placed, loose, ceiling, width, seed);
-      // Again for what is left over: moving some of them changes what stands where.
       const moves = [], returns = [], gone = new Map(), sooner = (root, x) => moves.reduce((sum, move) => sum + move(root, x - sum), 0), music = rich && blur(blur(level, 5), 5);
       for (let pass = 0; rich && pass < 3; pass++) {
         const rises = lateRises(placed, music, width);
-        // Not too far in all, unless the loud stretch is long: what is pinned at its
-        // end would be drawn out into streaks.
         for (const rise of rises) { const before = gone.get(rise.at) || 0; rise.late = Math.min(rise.late, Math.max(46, Math.min(66, (rise.end - rise.at) * 0.2)) - before); gone.set(rise.at, before + rise.late); }
         const move = earlier(rises);
         if (!rises.some(({ late }) => late > 2)) break;
@@ -1838,8 +1563,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
           strand.spots = shift(strand.spots, ...own);
         }
       }
-      // The quiet before stays clear all the same: what was moved into it keeps
-      // low there, and comes up just before the music does, one after another.
       const wait = (spots, root, sprig) => {
         const rise = returns.find(({ at, end }) => root >= at - 12 && root < end);
         if (!rise || spots[0][0] > rise.at) return spots;
@@ -1849,7 +1572,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
           const most = Math.max(0.02, pick(ceiling, x + lead)), over = up / most;
           return [x, over > 0.5 ? most * (0.5 + 0.5 * Math.tanh((over - 0.5) / 0.5)) : up];
         });
-        // Rounded, so that it bends up and over instead of turning a corner.
         for (let pass = 0; pass < 14; pass++) {
           let previous = next[0][1];
           for (let index = 1; index < next.length - 1 && next[index][0] < rise.at + 45; index++) {
@@ -1872,11 +1594,9 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       if (rich) embroider({ placed, loose, width, unit, line, reach, scale, seed, flow, thread, detail, pick, back, roots, tiers, look, sooner, low: !rich.tall, below: under, whole: x => holes.every(([from, to]) => x < from - spread * 1.5 || x > to + spread * 3) });
       for (const { spots, tier, thick, full, hair, girth, shown } of placed) {
         if (girth) { thread(hair ? hairs : tiers[tier], spots.map(([x, up]) => [x, flow(x) - up * scale]), t => girth[Math.round(t * (girth.length - 1))]); continue; }
-        const kept = (spots.length - 1) / full; // Less than 1 for a strand that broke.
+        const kept = (spots.length - 1) / full;
         thread(hair ? hairs : tiers[tier], spots.map(([x, up]) => [x, flow(x) - up * scale]), t => thick * (1 - 0.88 * t * kept) * (shown ? shown[Math.round(t * (shown.length - 1))] : 1));
       }
-      // A loose strand is the same strand going on: it starts as thick and as
-      // bright as that one is there, and its light carries on to the tip.
       for (const { spots, lead, from, of, tier, bead } of loose) {
         const [startX, startUp] = spots[0], strand = rich && placed.find(({ source }) => source === of);
         let start = from;
@@ -1892,8 +1612,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     const all = [[back, 0.3], [roots, 0.62 * look.roots, 'down'], [hairs, 0.5], [tiers[2], TIERS[2]], [tiers[1], TIERS[1]], [tiers[0], TIERS[0]], [stem, 0.85]].slice(rich ? 0 : 3).concat(free);
     return Object.assign(all, { comeback, stem });
   }
-  // Where the music returns after a pause the drawing starts at its brightest,
-  // and settles within `run` pixels: it is laid over itself once more there.
   let patch = null;
   function lightUp(layer, spots, unit) {
     const context = layer.getContext('2d');
@@ -1915,8 +1633,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       context.globalCompositeOperation = 'source-over';
     }
   }
-  // Reuse the same gradient stops across frames of a song transition.
-  // Weak keys let discarded list canvases release their paints.
   const veinPaints = new WeakMap();
   function fillVeins(layer, color, paths, { pixelWidth, pixelHeight, unit, line, reach, below = 0, fades, gain = 1, glass = false }) {
     if (layer.width !== pixelWidth) layer.width = pixelWidth;
@@ -1924,7 +1640,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     const context = layer.getContext('2d');
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, pixelWidth, pixelHeight);
-    // Where threads cross, keep the brighter one instead of adding them up.
     context.globalCompositeOperation = 'lighten';
     const signature = [color, unit, line, reach, below, gain, glass].join(':');
     let paint = veinPaints.get(layer);
@@ -1940,10 +1655,8 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
         const [r, g, b, a] = paint.colors;
         const along = typeof kind === 'object';
         const fade = along ? context.createLinearGradient(kind.from * unit, 0, kind.to * unit, 0) : context.createLinearGradient(0, line * unit, 0, (kind === 'down' ? line + below : line - reach) * unit);
-        // A loose strand: from the light of the strand it leaves, slowly up to a soft glow.
         const first = along && fadeAt(fades, kind.height), glow = along && first + Math.max(0, 0.55 - first) * 0.6;
         for (const [stop, left] of (along ? [[0, first], [0.2, first + (glow - first) * 0.12], [0.65, first + (glow - first) * 0.85], [1, glow]] : fades)) {
-          // Over a picture a faint strand has to be see-through: dark grey would be a dark line there.
           const light = a * strength * left * gain * (glass ? 0.86 : 1);
           fade.addColorStop(stop, glass ? `rgba(${r}, ${g}, ${b}, ${light.toFixed(3)})` : `rgb(${[r, g, b].map(value => Math.round(value * light)).join(', ')})`);
         }
@@ -1954,23 +1667,19 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       context.fill(path);
     }
     if (paths.comeback?.length) lightUp(layer, paths.comeback, unit);
-    if (last) { // The line itself stays the same all along.
+    if (last) {
       context.globalCompositeOperation = 'lighten';
       context.fillStyle = last;
       context.fill(paths.stem);
     }
     context.globalCompositeOperation = 'source-over';
   }
-  // The bottom player's waveform: one vein that climbs and falls with the
-  // music, with threads that part from it and hairs that hang from it.
-  // How loud each moment is, compared with the rest of this song: its quietest
-  // parts lie low and its loudest reach the top, whatever the song.
   function climbHeights(values, count) {
     let energy = new Float32Array(count);
     for (let index = 0; index < count; index++) {
       const start = Math.floor(index * values.length / count), end = Math.max(start + 1, Math.floor((index + 1) * values.length / count));
       let sum = 0;
-      for (let point = start; point < end; point++) sum += 1 - (1 - Math.min(1, values[point] || 0)) ** (2 / 3); // As SoundCloud draws them.
+      for (let point = start; point < end; point++) sum += 1 - (1 - Math.min(1, values[point] || 0)) ** (2 / 3);
       energy[index] = sum / (end - start);
     }
     for (let pass = 0; pass < 2; pass++) {
@@ -1979,24 +1688,19 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     const loudest = energy.reduce((most, value) => Math.max(most, value), 0.0001);
     const order = energy.filter(value => value > loudest * 0.2).sort();
     const high = order[Math.floor(order.length * 0.96)] ?? loudest;
-    // A song that is loud all the way stays up: small differences are not blown up.
     const low = Math.min(order[Math.floor(order.length * 0.04)] ?? 0, high - Math.max(0.1, high * 0.2));
     return energy.map(value => {
       const place = Math.max(0, Math.min(1, (value - low) / (high - low)));
       const height = 0.2 + 0.8 * (place * place * (3 - 2 * place) * 0.6 + place * 0.4);
-      // Only real quiet goes all the way down.
       return Math.max(0.03, (height * Math.min(1, value / Math.max(0.0001, low * 0.9))) * 1.05 - 0.05);
     });
   }
-  // How far up the vein is at a spot (0-1 across), in CSS pixels from the top.
   function climbAt(heights, share, width, look = looks.bar) {
     const at = Math.max(0, Math.min(1, share)) * (heights.length - 1), index = Math.floor(at);
     const height = heights[index] + ((heights[index + 1] ?? heights[index]) - heights[index]) * (at - index);
     const ease = value => { const part = Math.max(0, Math.min(1, value)); return part * part * (3 - 2 * part); };
     return CLIMB_FOOT - (CLIMB_FOOT - CLIMB_TOP) * look.height * height * ease(share * width / 9) * ease((1 - share) * width / 9);
   }
-  // Which hairs and threads a song has. That does not depend on how loud it is,
-  // so nothing jumps about while one song's shape glides into the next.
   const climbPlans = new Map();
   function planClimb(width, seed, look) {
     const name = `${width}:${seed}:${look.density}:${look.loose}`;
@@ -2039,7 +1743,7 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     }
     return table.points;
   }
-  let climbSketch = null; // Drawn here once in white, then tinted for each layer.
+  let climbSketch = null;
   function drawVeins(heights) {
     if (!veinMix.length) settleVeins(source?.key);
     drawClimb([base, played, glowLayer], heights, { ...geometry, mix: veinMix, look: looks.bar });
@@ -2057,16 +1761,14 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     context.globalCompositeOperation = 'source-over';
     context.clearRect(0, 0, pixelWidth, pixelHeight);
     context.setTransform(scale, 0, 0, scale, 0, 0);
-    context.globalCompositeOperation = 'lighten'; // Where threads cross, the brighter one shows.
+    context.globalCompositeOperation = 'lighten';
     context.strokeStyle = '#fff';
     context.lineJoin = 'round';
-    // The vein's height at every half pixel, looked up from here on.
     const length = Math.ceil(width * 2) + 2;
     if (climbUps.length !== length) climbUps = new Float32Array(length);
     const ups = climbUps;
     for (let i = 0; i < length; i++) ups[i] = climbAt(heights, i / 2 / width, width, look);
     const vein = x => ups[Math.max(0, Math.min(ups.length - 1, Math.round(x * 2)))];
-    // A strand through points, each stretch with its own width and light.
     const strand = (count, point, thick, light) => {
       let [bx, by] = point(0), ax = bx, ay = by;
       for (let index = 1; index <= count; index++) {
@@ -2082,7 +1784,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
         ax = mx; ay = my; bx = cx; by = cy;
       }
     };
-    // The same in one go, without seams, where width and light stay the same.
     const cord = (count, point, thick, light, closed) => {
       let drawing = false, [ax, ay] = point(0);
       context.globalAlpha = light;
@@ -2100,15 +1801,12 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       }
       context.stroke();
     };
-    // Brief pauses: what hangs from the vein is gone there, and the vein itself
-    // thins out to a faint thread for a moment.
     const openIn = seeds => {
       const holes = seeds.flatMap(seed => (veinCuts.get(seed) || []).map(({ from, to }) => [from * width, Math.max(to * width, from * width + 2)]));
       if (!holes.length) return null;
       return x => {
         let left = 1;
         for (let i = 0; i < holes.length; i++) {
-          // Leaves softly, and is back all at once when the music is.
           const [from, to] = holes[i], on = to - 1.5, off = Math.min(from + 1, on - 4);
           if (x <= off - 7 || x >= on + 2) continue;
           const part = x < (off + on) / 2 ? (off - x) / 7 : (x - on) / 2;
@@ -2118,7 +1816,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
         return left;
       };
     };
-    // While one song's drawing gives way to the next both are drawn, in fewer steps.
     const [bends, stride] = mix.length > 1 ? [3, 6] : [7, 3];
     const bend = bendTable(bends, look.tips);
     for (const { seed, grown } of mix) {
@@ -2127,7 +1824,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
         const top = vein(x), room = CLIMB_FOOT - top, strength = light * grown * (open ? open(x) : 1);
         if (room < 2 || strength < 0.02) continue;
         const run = room * long, aside = -lean * run / 30, curve = bow * Math.min(1, run / 14);
-        // Avoid one array and multiple transcendental functions per segment.
         let ax = x, ay = top, bx = x, by = top;
         for (let i = 1; i <= bends; i++) {
           const { t, lean, bow, fade } = bend[i];
@@ -2153,15 +1849,12 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
         }, t => 1 - 0.7 * t, (t, at) => light * grown * (open ? open(at) : 1) * (1 - t) ** (0.7 * look.tips));
       }
     }
-    // The vein: a few threads wound together.
     const steps = Math.floor(width / 2), open = openIn(mix.filter(({ grown }) => grown > 0.5).map(({ seed }) => seed));
     for (const [aside, thick, light, turn] of [[0, 1.35, 1, 13], [1.3, 0.75, 0.8, 17], [-1.2, 0.7, 0.7, 11], [2.1, 0.6, 0.5, 23]]) {
       const point = index => { const x = index / steps * width; return [x, vein(x) + aside * Math.sin(x / turn + aside * 2)]; };
-      cord(steps, point, thick, light, open && (x => open(x) < 0.8)); // The two overlap a little.
+      cord(steps, point, thick, light, open && (x => open(x) < 0.8));
       if (open) strand(steps, point, () => thick, (t, x) => { const left = open(x); return left < 1 ? light * (aside ? left : 0.28 + 0.72 * left) : 0; });
     }
-    // Brightest where the music returns: after such a pause, and where the vein
-    // climbs from a quiet part to a loud one.
     const comeback = mix.flatMap(({ seed, grown }) => (veinCuts.get(seed) || []).map(({ to }) => ({ x: to * width, run: 46, share: 0.75 * grown })));
     for (let x = 16; x < width - 20; x += 2) {
       const climb = at => (vein(at - 7) - vein(at + 7)) / (CLIMB_FOOT - CLIMB_TOP);
@@ -2176,7 +1869,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     lightUp(climbSketch, comeback, scale);
     context.setTransform(scale, 0, 0, scale, 0, 0);
     context.globalCompositeOperation = 'lighten';
-    // A trace of the ground below it.
     strand(Math.ceil(width / 6), index => [Math.min(width, index * 6), CLIMB_FOOT + 0.3], () => 0.6, () => 0.16);
     const dimmed = (color, by) => { if (by === 1) return color; const [r, g, b, a] = rgba(color); return `rgba(${r}, ${g}, ${b}, ${Math.min(1, a * by).toFixed(3)})`; };
     for (const [layer, color, more] of [[base, dimmed(gray, look.light * look.rest)], [played, dimmed('#e6e6e1', Math.min(1, look.light)), look.light - 1], [glowLayer, '#fff']]) {
@@ -2186,7 +1878,7 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       const paint = layer.getContext('2d');
       paint.globalCompositeOperation = 'copy';
       paint.drawImage(climbSketch, 0, 0);
-      if (more > 0) { // Brighter than it was drawn: once more over itself.
+      if (more > 0) {
         paint.globalCompositeOperation = 'source-over';
         paint.globalAlpha = Math.min(1, more);
         paint.drawImage(climbSketch, 0, 0);
@@ -2198,19 +1890,14 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       paint.globalCompositeOperation = 'source-over';
     }
   }
-  // The ball sits on the vein, wherever that is right now.
   function placeNeedle(progress) {
     if (!needle || !geometry?.veined || !shown) return;
     const top = `calc(50% + ${(climbAt(shown, progress, geometry.pixelWidth * HEIGHT / geometry.pixelHeight) - HEIGHT / 2).toFixed(1)}px)`;
     if (needle.style.top !== top) needle.style.top = top;
   }
-  // The finer work on the big waveforms: a second layer behind for depth,
-  // threads that run from one vein to the next, roots under the line, and a
-  // few beads where strands end.
   function embroider({ placed, loose, width, unit, line, reach, scale, seed, flow, thread, detail, pick, back, roots, tiers, look, sooner, low, below, whole }) {
     const chance = n => { const value = Math.sin((n + (seed >>> 0) % 911) * 78.233) * 43758.5453; return value - Math.floor(value); };
     const mains = placed.filter(strand => !strand.hair && strand.spots.length > 6);
-    // Every strand's height at each whole pixel, so that neighbors are quick to find.
     const known = mains.map(({ spots }) => {
       const first = Math.ceil(spots[0][0]), ups = new Float32Array(Math.max(0, Math.floor(spots[spots.length - 1][0]) - first + 1));
       for (let index = 1, at = 0; index < spots.length && at < ups.length; index++) {
@@ -2219,7 +1906,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       }
       return { first, ups };
     });
-    // Preserve strand order, including ties, while ignoring distant strands.
     const buckets = Array.from({ length: (width >> 5) + 1 }, () => []);
     for (let i = 0; i < known.length; i++) {
       const { first, ups } = known[i];
@@ -2230,13 +1916,11 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       const { first, ups } = known[index], at = Math.round(x) - first;
       return at >= 0 && at < ups.length ? ups[at] : null;
     };
-    // Behind: echoes of the main strands, drifted aside and a little taller.
     mains.forEach(({ spots, girth, tier }, index) => {
       if (tier > 1 && index % 2) return;
       const aside = 5 + 9 * chance(index), taller = 1.04 + 0.16 * chance(index + 0.4);
       thread(back, spots.map(([x, up]) => [x + aside, flow(x) - up * taller * scale]), t => girth[Math.round(t * (girth.length - 1))] * 0.95);
     });
-    // Links, from one vein over to its neighbor.
     for (let x = 10, number = 0; x < width - 40; number++, x += (7 + 13 * chance(number * 3 + 1)) / look.density) {
       const reachOver = 12 + 20 * chance(number * 3 + 2);
       const near = [];
@@ -2256,10 +1940,8 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
         const eased = t * t * (3 - 2 * t);
         points.push([x + reachOver * t, flow(x + reachOver * t) - (from.up + (end - from.up) * eased + belly * Math.sin(Math.PI * t)) * scale]);
       }
-      // Fullest where it joins, thinnest in the middle.
       thread(tiers[1], points, t => (0.5 - 0.28 * Math.sin(Math.PI * t)) * Math.min(1, 0.2 + t * 6, 0.2 + (1 - t) * 6));
     }
-    // Roots: a sparser growth under the line, with a drawing of its own.
     if (look.roots) planVeins(width, seed + 7919, true, look).sprigs.forEach(({ root, threads, hair }, number) => {
       if (hair ? number % 3 : number % 4 === 3) return;
       const size = pick(detail, root + 14);
@@ -2275,8 +1957,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
         if (run.length > 4) thread(roots, run, t => thickness * 0.62 * (0.4 + 0.6 * size) * Math.min(1, 0.15 + t * 5) * (1 - 0.88 * t));
       }
     });
-    // Beads at the ends of the loose strands and of a few others. Each belongs
-    // to its strand: same light, and the strand reaches it without fading away.
     loose.forEach((strand, index) => { if (chance(index * 17 + 3) < (low ? 0.4 : 0.6)) strand.bead = (0.7 + 0.45 * chance(index + 0.7)) * (low ? 0.75 : 1); });
     mains.forEach(({ spots, full, girth, tier }, index) => {
       if (spots.length - 1 !== full || chance(index * 19 + 5) >= 0.09) return;
@@ -2288,8 +1968,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     });
   }
 
-  // Change what is shown. With something already drawn, the bars glide from
-  // their current heights to the new ones; otherwise the new shape appears at once.
   function setSource(next) {
     source = next;
     if (wrapper) wrapper.classList.toggle(LOADING, next.kind !== 'waveform');
@@ -2343,11 +2021,8 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     if (unsupported) return;
     const bar = wrapper.querySelector('.playbackTimeline__progressBar');
     if (!bar) { detach(); return; }
-    // Proportional time digits otherwise change the flex space every second,
-    // changing the number of waveform bars and making the peaks stretch/jump.
     timeline = wrapper.closest('.playbackTimeline');
     if (timeline && !timeline.classList.contains(PLAYER)) timeline.classList.add(PLAYER);
-    // ResizeObserver keeps this current; measure directly only before its first report.
     const width = wrapperWidth || wrapper.getBoundingClientRect().width;
     if (width <= 0) return;
     if (!base?.isConnected || !played?.isConnected || !hoverLayer?.isConnected ||
@@ -2377,7 +2052,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       layerSignature = lastClip = lastHoverClip = '';
     }
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    // Reading computed styles forces a style recalculation, so do it rarely.
     if (!colors || Date.now() - themeCheckedAt > THEME_MS) {
       colors = themeColors(bar);
       themeCheckedAt = Date.now();
@@ -2392,10 +2066,9 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
         count, gray, orange, highlight, veined,
         pixelWidth: Math.max(1, Math.round(width * dpr)),
         pixelHeight: Math.round(HEIGHT * dpr),
-        unit: Math.max(1, Math.round(dpr)), // One CSS pixel, in device pixels.
+        unit: Math.max(1, Math.round(dpr)),
         baseline: Math.round(HEIGHT * 0.72 * dpr),
       };
-      // A new size starts from the current target; a theme change keeps the shape.
       if (!shown || shown.length !== count || shownVeined !== veined) {
         shownVeined = veined;
         shown = targetHeights(count);
@@ -2406,7 +2079,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       draw(shown);
       lastClip = '';
       layerSignature = signature;
-      // The song changed while nothing was drawn: glide to it now.
       startMorph();
     }
     wrapper.classList.toggle(LOADING, source?.kind !== 'waveform');
@@ -2419,14 +2091,10 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     updateProgress();
   }
 
-  // ---- The big waveforms, in lists and on song pages (Harkonnen only) ----
-  // SoundCloud has already drawn each of these, so the shape is read from its
-  // own canvas: nothing is downloaded. The veins go underneath, SoundCloud's
-  // bars are hidden, and its clicks, comments and times keep working on top.
   const BIG = '.sound__waveform .waveform, .fullHero__waveform .waveform';
   const playingWaves = new Set();
   const nearbyWaves = new Set();
-  const bigs = new Map(); // Waveform element -> what is known and drawn for it.
+  const bigs = new Map();
   const bigSizes = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
     for (const { target, contentRect } of entries) {
       const big = bigs.get(target);
@@ -2440,10 +2108,9 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       big.near = entry.isIntersecting;
       if (big.near) {
         nearbyWaves.add(entry.target);
-        if (!big.width) big.tries = big.retryAt = 0; // Whatever was wrong last time: look again.
+        if (!big.width) big.tries = big.retryAt = 0;
       }
       else nearbyWaves.delete(entry.target);
-      // Far off screen: let go of the canvases, but remember the song's shape.
       if (!big.near && (big.width || big.paths)) {
         for (const name of ['base', 'lit']) { big[name]?.remove(); big[name] = null; }
         entry.target.classList.remove(BIG_READY, 'sc-big-playing');
@@ -2455,13 +2122,9 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     }
     queueBig();
   }, { rootMargin: '1500px 0px' }) : null;
-  // Shapes already read, by song: a row that comes back needs no waiting.
   const bigShapes = new Map();
-  // SoundCloud draws its bars only once a row is on screen. The Likes & Long
-  // Lists script marks each row with the address of its waveform, so the shape
-  // can be worked out before that, exactly as SoundCloud will draw it.
-  const earlyWaves = new Map(); // Address -> its samples (0-1), or null while they are on their way.
-  const linesSeen = new Map();  // Height of a waveform -> where SoundCloud had its line.
+  const earlyWaves = new Map();
+  const linesSeen = new Map();
   function earlyShape(element, width, height, here = false) {
     const address = element.closest('[data-sc-wave]')?.getAttribute('data-sc-wave');
     if (!address) return null;
@@ -2476,7 +2139,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     let url;
     earlyWaves.set(address, null);
     try { url = waveformURL(address); } catch { return; }
-    // From the browser's cache if it is there already.
     fetch(url, { credentials: 'omit' }).then(response => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
       .catch(async () => JSON.parse((await request(url, true)).text))
       .then(data => {
@@ -2484,10 +2146,8 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
         if (earlyWaves.size > 400) earlyWaves.delete(earlyWaves.keys().next().value);
         for (const element of nearbyWaves) { const big = bigs.get(element); if (big && !big.width && big.retryAt < Infinity) big.retryAt = 0; }
         queueBig();
-      }).catch(() => { /* SoundCloud's own bars are read once they are there. */ });
+      }).catch(() => { });
   }
-  // Bar heights (0-1) and the line they stand on, from SoundCloud's canvas.
-  // Null while it is still empty, or if the browser does not allow reading it.
   function readBars(canvas, width) {
     const { width: across, height: down } = canvas;
     if (!across || !down) return null;
@@ -2495,7 +2155,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     try { data = canvas.getContext('2d').getImageData(0, 0, across, down).data; } catch { return null; }
     const ratio = across / width, count = Math.max(8, Math.floor(width / 3));
     const alphaAt = (x, y) => data[(y * across + x) * 4 + 3];
-    // Bars are 2px of every 3: look at the middle of each.
     const columns = Array.from({ length: count }, (_, index) => Math.min(across - 1, Math.round((index * 3 + 1) * ratio)));
     let strongest = 0;
     scan: for (let y = 0; y < down; y += 2) for (const x of columns) {
@@ -2504,7 +2163,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     }
     if (strongest < 12) return null;
     const solid = strongest * 0.4;
-    // The thin gap between the bars and their reflection.
     let line = Math.round(down * 0.66), emptiest = Infinity;
     for (let y = Math.round(down * 0.5); y < down * 0.85; y++) {
       let filled = 0;
@@ -2518,39 +2176,32 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     });
     return bars.some(height => height > 0.04) ? { bars, line: line / down } : null;
   }
-  // The same, from the bars of a rebuilt page.
   function readFrameBars(element) {
     const svg = element.querySelector(':scope > [role="slider"] > svg'), box = svg?.viewBox.baseVal;
     const rects = svg?.querySelector(':scope > g > g')?.children;
     if (!box?.height || !rects?.length) return null;
-    // The top half of the bars: they all end on the line.
     const line = rects[0].y.baseVal.value + rects[0].height.baseVal.value;
     if (!(line > 0)) return null;
     const bars = Float32Array.from(rects, rect => Math.min(1, rect.height.baseVal.value / line));
     return bars.some(height => height > 0.04) ? { bars, line: line / box.height, sign: frameSign(element) } : null;
   }
-  // Tells whether those bars have changed since they were read, without reading them all.
   function frameSign(element) {
     const slider = element.querySelector(':scope > [role="slider"]'), rects = slider?.querySelector(':scope > svg > g > g')?.children;
     if (!rects?.length) return '';
     const some = [0.13, 0.31, 0.47, 0.62, 0.88].map(at => rects[Math.floor(at * rects.length)].getAttribute('height'));
     return `${rects.length} ${slider.getAttribute('aria-valuemax')} ${some}`;
   }
-  // How far the song is, by that page's own slider.
   function frameProgress(element) {
     const slider = element.querySelector(':scope > [role="slider"]'), whole = Number(slider?.getAttribute('aria-valuemax'));
     return whole > 0 ? Math.max(0, Math.min(1, Number(slider.getAttribute('aria-valuenow')) / whole)) : 0;
   }
-  // The song a big waveform belongs to, as "artist/track" ('' if unclear).
   function bigSong(element) {
     if (bigs.get(element)?.framed) return trackPath(songKey(element.ownerDocument.location.pathname.replace(/^\/n(?=\/)/, '')));
     if (element.closest('.fullHero')) return trackPath(songKey(location.href));
     const container = element.closest('.sound, .soundList__item, .searchItem');
     return container ? trackPath(songIn(container)) : '';
   }
-  // Artists can put a picture behind the waveform.
   const bigOnPicture = element => !!element.closest('.visualSound, section:has(> [role="presentation"])');
-  // Sets show whichever of their songs is playing.
   const bigIsSet = element => !!(element.closest('.fullHero') ? /\/sets\//.test(location.pathname) : element.closest('.playlist'));
   let pathKey, pathValue;
   function bigPlaying(element, big) {
@@ -2566,21 +2217,17 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     const layer = document.createElement('canvas');
     layer.className = `sc-big sc-big-${name}`;
     layer.setAttribute('aria-hidden', 'true');
-    // Under SoundCloud's own layers, in the order: base, lit.
     element.insertBefore(layer, element.querySelector(':scope > :not(.sc-big)'));
     return (big[name] = layer);
   }
   function waveformProfile(heard) {
     const { values: bars, cuts } = bridgePauses(heard);
     const sections = sectionHeights(bars, bars.length);
-    // How this moment compares with the rest of the song, for the finer strands.
     const order = bars instanceof Float32Array ? bars.slice().sort() : Float32Array.from(bars).sort();
     const low = order[Math.floor(bars.length * 0.05)], high = order[Math.floor(bars.length * 0.98)];
     const near = bars.map(value => Math.max(0, Math.min(1, (value - low * 0.7) / Math.max(0.08, high - low * 0.7))) ** 1.3 * Math.min(1, value / 0.06));
     return { sections, near, cuts };
   }
-  // The outline: the song's sections, with more or less of every moment in
-  // them, and the quiet parts lower or higher.
   function outline({ sections, near }, { detail, dynamics }) {
     const part = 0.45 * Math.min(2, detail) * (detail > 1 ? 1 + 0.1 * (detail - 1) : 1);
     const shift = value => {
@@ -2593,7 +2240,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       fine: near.map((value, index) => shift(value * (0.4 + 0.6 * sections[index]))),
     };
   }
-  // Every strand of a big waveform, for its bars (see readBars) and its size.
   function composeBig(shape, { width, height, unit, seed, look, glass }) {
     const line = Math.round(lineAt(shape.line, look) * height), below = Math.max(look.line < 1 ? 2 : 6, Math.min(height - line - 2, line * (0.62 + 0.9 * Math.max(0, look.line - 1)))), reach = line * 0.8 * look.height;
     const profile = shape.profile ??= waveformProfile(shape.bars);
@@ -2613,20 +2259,14 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     const usual = Math.round(shape.line * height), { most, ...kind } = usual > 60 ? { tall: true, most: 0.62, finest: 0.4, steep: 1 } : { most: 0.8, finest: 0.7, steep: 0.7 };
     return {
       size: { pixelWidth: Math.round(width * unit), pixelHeight: Math.round(height * unit), unit, line, reach, below, glass },
-      // In lists they are too low for the short pauses: there the strands run on.
-      paths: layVeins(heights, { width, unit, line, reach, cuts: kind.tall ? cuts : [], look, mix: [{ seed, grown: 1 }], rich: { detail, below, bold: Math.max(0.8, (usual / 40) ** 0.7), most: most * look.density, ...kind } }), // Bigger ones get heavier strokes.
+      paths: layVeins(heights, { width, unit, line, reach, cuts: kind.tall ? cuts : [], look, mix: [{ seed, grown: 1 }], rich: { detail, below, bold: Math.max(0.8, (usual / 40) ** 0.7), most: most * look.density, ...kind } }),
     };
   }
   function fillBig(layer, { paths, size }, look, lit = false) {
     fillVeins(layer, lit ? '#e4e4df' : 'rgba(214, 214, 210, 0.62)', paths, { ...size, fades: lit ? look.lit : look.unlit, gain: look.light });
   }
-  // Working out and painting the strands takes a while, on a slow computer up to
-  // half a second for each song. That happens in the background, with the very
-  // same code, so that the page scrolls on meanwhile; only the finished picture
-  // is put in place here. Where a browser does not allow it, it is done here.
   let painter, painterFailures = 0, askNo = 0, shapeNo = 0;
-  const asked = new Map(); // Number -> what was asked for.
-  // This one runs in the background, where `kept` has the last few drawings.
+  const asked = new Map();
   function paintAway({ data: { id, name, bars, line, box, look, want } }) {
     try {
       let drawing = kept.get(name);
@@ -2659,7 +2299,7 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       worker.onerror = () => stopPainter(worker);
       setTimeout(() => URL.revokeObjectURL(address), 30000);
       painter = worker;
-    } catch { /* Not allowed here. */ }
+    } catch { }
     return painter;
   }
   function stopPainter(worker) {
@@ -2716,7 +2356,7 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
   }
   function drawBig(element, big, box) {
     const width = Math.round(box.width), height = Math.round(box.height);
-    if (width < 160 || height < 24) return 'plain'; // Too small, or not laid out.
+    if (width < 160 || height < 24) return 'plain';
     big.song = bigSong(element);
     const known = big.song && !big.framed && !element.closest('.fullHero') && !bigIsSet(element) ? `${big.song} ${height}` : '';
     if (!big.shape || big.stale) {
@@ -2750,7 +2390,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     element.classList.add(BIG_READY);
     return 'drawn';
   }
-  // The lit copy is only made for the song that is playing.
   function lightBig(element, big) {
     big.playing = bigPlaying(element, big);
     if (big.playing && !big.framed) playingWaves.add(element);
@@ -2765,8 +2404,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     if (big.framed) element.style.setProperty('--sc-wf-at', `${(frameProgress(element) * 100).toFixed(2)}%`);
     else if (observedBar?.isConnected) element.style.setProperty('--sc-wf-at', `${(progressRatio(observedBar) * 100).toFixed(2)}%`);
   }
-  // Draws one waveform at a time, nearest first. Those on screen are drawn at
-  // once; the others wait for an idle moment, so that scrolling stays smooth.
   let bigTimer = 0, bigDue = 0, bigIdle = false;
   function queueBig(wait = 0) {
     const due = performance.now() + wait;
@@ -2775,12 +2412,8 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     bigDue = due;
     bigTimer = setTimeout(nextBig, wait);
   }
-  // While you race through a list, nothing is drawn: a row is gone again before
-  // you could see it, and drawing would only make the scrolling stutter. As
-  // soon as you let go and the list slows down, it goes on with the rows that
-  // will be in front of you when it comes to rest.
-  const FLYING = 3; // Pixels per millisecond.
-  const GLIDE_MS = 240; // A list that is slowing down goes about this much further, at the pace it has.
+  const FLYING = 3;
+  const GLIDE_MS = 240;
   let flying = false, slowing = false, fastest = 0, scrollPace = 0, scrolledTo = window.scrollY, scrolledAt = 0, heading = 1, restTimer = 0, pointerAt = null, pointerMoved = 0;
   function landed() {
     scrollPace = fastest = 0;
@@ -2804,11 +2437,10 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
   document.addEventListener('pointermove', event => { pointerAt = event.clientY; pointerMoved = performance.now(); }, { passive: true });
   function nextBig(idle) {
     bigTimer = 0;
-    if (document.hidden || !isVeined() || flying || asked.size > 1) return; // The next ones go when one is done.
+    if (document.hidden || !isVeined() || flying || asked.size > 1) return;
     const now = Date.now();
     let best = null, nearest = Infinity, later = Infinity;
     let bestBox, bestTurn = Infinity;
-    // Where you are looking: at the pointer if you just used it, else a little above the middle.
     const eye = pointerAt !== null && performance.now() - pointerMoved < 4000 ? pointerAt : innerHeight * 0.42;
     const glide = slowing ? heading * scrollPace * GLIDE_MS : 0;
     for (const element of nearbyWaves) {
@@ -2824,7 +2456,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     }
     if (!best) { if (later < Infinity) queueBig(later); return; }
     if (nearest > 0 && !idle && !painter && typeof requestIdleCallback === 'function') {
-      // Something that comes on screen meanwhile still goes first.
       if (!bigIdle) {
         bigIdle = true;
         requestIdleCallback(() => { bigIdle = false; if (!bigTimer) nextBig(true); }, { timeout: 400 });
@@ -2837,28 +2468,25 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     big.leftAt = undefined;
     if (result === 'plain') {
       best.classList.add('sc-big-plain');
-      big.retryAt = Infinity; // Until its size changes, or it comes back on screen.
+      big.retryAt = Infinity;
       if (big.framed) big.leftAt = frameSign(best);
     } else if (result === 'failed') {
       best.classList.add('sc-big-plain');
       big.retryAt = now + Math.min(60000, 1000 * 2 ** big.tries++);
     } else if (result === 'waiting' || (result === 'unread' && nearest > 0)) {
-      big.retryAt = now + 1000; // No bars yet: bigArrivals notices when they come.
+      big.retryAt = now + 1000;
       if (big.framed) big.leftAt = frameSign(best);
     } else if (result === 'unread') {
-      // Its canvas is there but empty, or cannot be read: show it as it is after about a second.
       big.tries++;
       big.retryAt = now + (big.tries < 15 ? 60 : 1000);
-      if (big.framed) big.leftAt = frameSign(best); // Other bars than these are looked at right away.
-      if (big.tries === 15 && (!big.framed || big.leftAt)) best.classList.add('sc-big-plain'); // Without any bars yet there is nothing to show.
+      if (big.framed) big.leftAt = frameSign(best);
+      if (big.tries === 15 && (!big.framed || big.leftAt)) best.classList.add('sc-big-plain');
       if (big.tries > 40) big.retryAt = Infinity;
     } else if (result === 'drawn' && fresh && !big.framed && bestBox.bottom > 0 && bestBox.top < innerHeight) {
       arriving(best);
     }
-    // While the list moves, leave the browser time for a frame in between.
     queueBig(performance.now() - scrolledAt < 120 ? 12 : 0);
   }
-  // SoundCloud adds a row's bars only as it comes on screen: act on that right away.
   const pendingWaves = new Set();
   let reconcileAt = 0;
   const bigArrivals = new MutationObserver(records => {
@@ -2870,7 +2498,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       if (node.localName === 'canvas' || node.classList.contains('waveform__scene')) {
         const element = node.closest('.waveform'), big = bigs.get(element);
         if (big?.width && big.base && !big.base.isConnected) {
-          // SoundCloud's own came in and cleared the element: put the veins back before anything is shown.
           for (const name of ['lit', 'base']) if (big[name]) element.prepend(big[name]);
           element.classList.add(BIG_READY);
         }
@@ -2887,10 +2514,7 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     if (arrived) queueBig();
   });
   bigArrivals.observe(document.documentElement, { childList: true, subtree: true });
-  // The rebuilt pages, each with its document. Other sites' frames cannot be opened, and are skipped.
-  const framesDone = new WeakMap(); // Document -> its style sheet, and how often it had to be put back.
-  // SoundCloud keeps one frame for the whole visit, so there is no end to how
-  // often this may be needed; only a tug-of-war with the page is held back.
+  const framesDone = new WeakMap();
   function mayReturn(outfit) {
     const now = performance.now();
     if (now - outfit.since > 2000) { outfit.since = now; outfit.returns = 0; }
@@ -2915,13 +2539,11 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
         for (const slider of inside.querySelectorAll(FRAME_WAVE)) {
           const element = slider.parentElement, known = bigs.get(element);
           if (known) {
-            // It was left as it was, but its bars are different ones now.
             if (!known.width && known.leftAt !== undefined && known.leftAt !== frameSign(element)) {
               known.leftAt = undefined;
               element.classList.remove('sc-big-plain');
               known.stale = true; known.tries = known.retryAt = 0; queueBig();
             }
-            // Another song, or another size.
             if (known.width && (known.shape?.sign !== frameSign(element) || Math.abs(element.clientWidth - known.width) > 1)) {
               known.stale = true; known.tries = known.retryAt = 0; queueBig(known.shape?.sign.split(' ')[1] === slider.getAttribute('aria-valuemax') ? 120 : 0);
             }
@@ -2929,10 +2551,9 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
           }
           addFrameWave(element, slider);
         }
-      } catch { /* Another site's frame. */ }
+      } catch { }
     }
   }
-  // A frame's page comes in a little after the frame itself: be there when it does.
   let frameTimer = 0;
   function awaitFrame() {
     clearTimeout(frameTimer);
@@ -2960,8 +2581,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     let looked = 0;
     const watcher = new MutationObserver(records => {
       if (document.hidden || !isVeined()) return;
-      // Going from page to page in there, the site wipes its root element clean,
-      // our attribute included. Put it back before anything is drawn.
       if (records.some(record => record.target === inside || record.target === inside.documentElement) && !inside.documentElement?.hasAttribute('data-scl-veins')) findFrames();
       if (looked || !records.some(r => r.type === 'attributes'
         ? r.target === inside.documentElement || r.attributeName !== 'class'
@@ -3004,7 +2623,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       const progress = frameProgress(element), jump = Math.abs(progress - last) > 0.015;
       if (big.playing !== bigPlaying(element, big)) lightBig(element, big);
       if (big.held) {
-        // You are pressing here, or just did: stay put until the song has caught up.
         if (pressed || (performance.now() < big.held && Math.abs(progress - big.heldAt) > 0.02)) return;
         big.held = 0;
         place(progress, false);
@@ -3042,8 +2660,7 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     for (const element of nearbyWaves) {
       const big = bigs.get(element);
       if (!big?.width) continue;
-      // SoundCloud rebuilt it and dropped the veins: draw them again.
-      if (big.asked) continue; // On its way.
+      if (big.asked) continue;
       if (!big.base?.isConnected || !element.classList.contains(BIG_READY)) { big.width = big.retryAt = 0; queueBig(); continue; }
       if (big.framed || element.closest('.fullHero')) big.song = bigSong(element);
       if (big.playing !== bigPlaying(element, big)) lightBig(element, big);
@@ -3054,7 +2671,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     if (currentKey === bigKey) return;
     bigKey = currentKey;
     for (const [element, big] of bigs) {
-      // In a set, SoundCloud redraws the waveform for the new song.
       if (bigIsSet(element)) setTimeout(() => { big.stale = true; big.tries = big.retryAt = 0; queueBig(); }, 900);
     }
   }
@@ -3063,7 +2679,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       const big = bigs.get(element);
       if (!big?.playing || !big.width || !element.isConnected) continue;
       if (big.held) {
-        // You just pressed here: stay there until SoundCloud has caught up.
         if (performance.now() < big.held && Math.abs(progress - big.heldAt) > 0.02) continue;
         big.held = 0;
       }
@@ -3076,8 +2691,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       element.style.setProperty('--sc-wf-at', `${(progress * 100).toFixed(2)}%`);
     }
   }
-  // Pressing on the playing song's big waveform: the light is there at once,
-  // before the click is even finished. The seek itself is SoundCloud's.
   document.addEventListener('pointerdown', event => {
     if (event.button !== 0 || !(event.target instanceof Element) || event.target.closest('a, button')) return;
     const element = event.target.closest('.waveform'), big = bigs.get(element);
@@ -3087,18 +2700,14 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     big.held = performance.now() + 700;
     element.classList.remove(RACING);
     element.style.setProperty('--sc-wf-at', `${(big.heldAt * 100).toFixed(2)}%`);
-    // If nothing came of the press, go back to where the song is.
     setTimeout(() => { if (observedBar?.isConnected && big.playing) moveBig(progressRatio(observedBar), true, false); }, 720);
   }, { capture: true, passive: true });
-  // Arrivals, resize/intersection observers and the fallback tick cover
-  // scrolling. A burst of inserted rows needs only one discovery pass.
   let bigScan = 0;
   function scheduleBigScan() {
     if (bigScan || document.hidden || !bigNear) return;
     bigScan = requestAnimationFrame(() => { bigScan = 0; findBig(); });
   }
 
-  // ---- Changing the look ----
   function applyLook() {
     const text = document.documentElement?.getAttribute('data-scl-wave') || '';
     if (text === lookText) return;
@@ -3115,7 +2724,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       const big = bigs.get(element);
       if (!big?.width) continue;
       if (big.framed) styleLook(element, 'big', looks.big);
-      // What is there stays until its new drawing is done, nearest first.
       if (looks.big.shape !== old.shape) big.width = big.tries = big.retryAt = 0;
       else if (looks.big.tone !== old.tone && big.drawn) big.width = big.retryAt = 0;
       else if (looks.big.tone !== old.tone && big.paths) {
@@ -3126,9 +2734,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     }
     if (looks.big.shape !== old.shape || looks.big.tone !== old.tone) queueBig();
   }
-  // The Layout script's popup shows both waveforms while you set them. It makes
-  // the boxes, <div data-scl-wave-preview="big" data-look="..." data-at="0.45">,
-  // and asks for them to be drawn; they show the playing song.
   const previews = new WeakMap();
   function drawPreview(box) {
     const kind = box.getAttribute('data-scl-wave-preview') === 'bar' ? 'bar' : 'big';
@@ -3162,7 +2767,7 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       const samples = song?.samples || Float32Array.from({ length: 1800 }, (_, at) => 0.12 + 0.85 * Math.abs(Math.sin(at / 41) * Math.sin(at / 7.3)) * (at % 620 < 170 ? 0.35 : 1));
       if (kind === 'bar') known.heights = climbHeights(pausesFor(samples).values, Math.max(1, Math.floor(width / 3)));
       else {
-        const count = Math.floor((width + 1) / 3); // As SoundCloud draws its bars.
+        const count = Math.floor((width + 1) / 3);
         known.shape = { line: height > 100 ? 0.56 : 0.67, bars: Float32Array.from({ length: count }, (_, at) => 1 - (1 - Math.min(1, samples[Math.floor(at / count * samples.length)] || 0)) ** (2 / 3)) };
       }
       known.size = size;
@@ -3200,24 +2805,19 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
   });
   applyLook();
 
-  // ---- Silence at the ends of songs ----
-  // When "Close the gap between songs" is on in the SoundCloud Layout
-  // settings, publish where the playing song's music ends and where its quiet
-  // ending begins, for the Likes & Long Lists script to act on. Done in background tabs too, since
-  // that is where music usually plays.
-  const SILENCE_LEVEL = 0.02; // Bars under 2% of the song's loudest count as silence.
-  const QUIET_LEVEL = 0.06;   // Bars under 6% count as a quiet ending (e.g. a fade-out's tail).
+  const SILENCE_LEVEL = 0.02;
+  const QUIET_LEVEL = 0.06;
   const SILENCE_RETRY_MS = 30000;
-  let silenceKey = '';                         // The song whose ending is published.
-  let silencePending = '';                     // The song whose waveform is being fetched for it.
-  let silenceFailed = { key: '', until: 0 };   // A song whose waveform could not be loaded, and when to try again.
+  let silenceKey = '';
+  let silencePending = '';
+  let silenceFailed = { key: '', until: 0 };
   const silenceEnabled = () => /(?:^|\s)skip-silence(?:\s|$)/.test(document.documentElement.getAttribute('data-scl') || '');
   function publishSilence(key) {
     if (!silenceEnabled() || !key || key === silenceKey || key === silencePending) return;
     if (silenceFailed.key === key && Date.now() < silenceFailed.until) return;
     silencePending = key;
     fetchSamples(key).then(values => {
-      if (silencePending !== key) return; // Another song started meanwhile.
+      if (silencePending !== key) return;
       silenceKey = key;
       const peak = values.reduce((max, value) => Math.max(max, value), 0);
       if (!(peak > 0)) return;
@@ -3238,7 +2838,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       element.dataset.tail = String((values.length - 1 - last) / values.length);
       element.dataset.quiet = String((values.length - 1 - lastLoud) / values.length);
     }).catch(() => {
-      // No waveform: nothing is skipped for this song until it loads (tried again later).
       silenceFailed = { key, until: Date.now() + SILENCE_RETRY_MS };
     }).finally(() => { if (silencePending === key) silencePending = ''; });
   }
@@ -3253,7 +2852,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     queueMicrotask(() => { bigSongChanged(); scheduleBigScan(); });
     const nextWrapper = inPlayer('.playbackTimeline__progressWrapper');
     if (key !== currentKey) {
-      // The song you clicked (or the next one, after Next) is now playing.
       const fromClick = pending && (!pending.key || pending.key === key);
       pending = null;
       generation++;
@@ -3262,13 +2860,10 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       loading = false;
       failed = false;
       attempts = retryAt = 0;
-      // Keep the waveform area: glide into a placeholder until this song's
-      // waveform arrives, instead of flashing SoundCloud's own bar.
       if (key) {
         const cached = cache.get(key);
         if (cached) { samples = cached; setSource({ kind: 'waveform', key, samples: cached }); }
         else if (fromClick && source?.kind === 'placeholder') {
-          // Already showing the placeholder since the click: keep it as it is.
           source = drawnSource = { kind: 'placeholder', key };
           wrapper?.classList.add(LOADING);
         } else setSource({ kind: 'placeholder', key });
@@ -3286,7 +2881,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       colors = null;
       if (wrapper) resizer?.observe(wrapper);
     }
-    // A click that SoundCloud did not turn into a new song: back to the current one.
     if (pending && Date.now() > pending.until) {
       failed = pending.wasFailed;
       pending = null;
@@ -3294,7 +2888,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       else if (key) setSource({ kind: 'placeholder', key });
     }
     if (!key || !wrapper) return;
-    // SoundCloud removes is-scrubbable during advertisements.
     if (!wrapper.closest('.playbackTimeline.is-scrubbable')) { detach(); return; }
     if (failed && !loading) detach();
     else if (source && (
@@ -3310,15 +2903,11 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     }
   }
 
-  // ---- Reacting the instant you click a song ----
-
-  // A link to a song page (not a profile section, playlist or SoundCloud page).
   const NOT_SONG = /^\/(?:you|discover|search|stream|feed|stations|charts|tags|people|settings|upload|messages|notifications)\/|\/(?:sets|albums|likes|reposts|tracks|followers|following|comments|popular-tracks)(?:\/|$)/;
   function songKey(href) {
     const key = trackKey(href);
     return key && !NOT_SONG.test(new URL(key).pathname) ? key : '';
   }
-  // The song a container stands for: its first link to a song page.
   function songIn(container) {
     for (const anchor of container.querySelectorAll('a[href]')) {
       const key = songKey(anchor.getAttribute('href'));
@@ -3326,8 +2915,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     }
     return '';
   }
-  // Works out whether a click starts a song, and which one if it can tell.
-  // Returns undefined for clicks that do not start a song.
   function clickedSong(event) {
     const target = event.target;
     if (!(target instanceof Element) || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return undefined;
@@ -3335,21 +2922,18 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     const control = target.closest(PLAY_CONTROL);
     let container;
     if (control) {
-      // The playing song's button reads "Pause": clicking it does not change songs.
       const label = `${control.getAttribute('title') || ''} ${control.getAttribute('aria-label') || ''}`;
       if (control.classList.contains('sc-button-pause') || /pause/i.test(label)) return undefined;
       container = control.closest(SONG_CONTAINER);
     } else {
       container = target.closest(SONG_ROW);
-      // Links and buttons inside a row do other things (open the song, like it, ...).
       if (!container || target.closest('a, button, input, [role="button"]')) return undefined;
     }
     let key = container ? songIn(container) : '';
-    // The big play button on a song's own page.
     if (!key && control && !container?.matches('.soundList__item, .badgeList__item, .soundBadge, .playableTile')) key = songKey(location.href);
     return key || null;
   }
-  const clickSongs = new WeakMap(); // Click event -> its song, worked out once for both listeners.
+  const clickSongs = new WeakMap();
   function onClick(event) {
     const key = clickedSong(event);
     clickSongs.set(event, key);
@@ -3359,13 +2943,10 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     failed = false;
     setSource({ kind: 'placeholder', key: key || `next:${currentKey}` });
     paint();
-    // Start fetching its waveform right away; the normal load will reuse it.
     if (key) void fetchSamples(key).catch(() => {});
   }
   document.addEventListener('click', onClick, true);
 
-  // A Pause icon means a request was accepted, not that audio has started.
-  // Require forward movement of the native playback clock for this track.
   function playbackAdvanced(previous, key, position, now, blocked) {
     if (!key || !Number.isFinite(position) || blocked) return { evidence: null, started: false };
     if (!previous || previous.key !== key) return {
@@ -3373,7 +2954,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     };
     const delta = position - previous.position;
     const elapsed = Math.max(0, (now - previous.checked) / 1000);
-    // A seek/reset is not playback. Large jumps start a fresh observation.
     if (delta < 0 || delta > Math.max(2, elapsed * 3 + 0.25)) return {
       evidence: { key, position, checked: now, advancingSince: now, steps: 0 }, started: false,
     };
@@ -3382,31 +2962,10 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     return { evidence, started: evidence.steps >= 1 && now - evidence.advancingSince >= 60 };
   }
 
-  // ---- The play button: instant, steady feedback ----
-  //
-  // What you see when you press play, in order:
-  //  - on press (before you even let go): the button sinks slightly
-  //  - on release: it pops back, and immediately shows SoundCloud's "pause"
-  //    look, as if the song had already started
-  //  - only if the song has not started 140 ms later: a thin ring starts
-  //    turning around it (spinners shown too early make things feel slower)
-  //  - after 1.5 s: a small "Starting…" note; after 12 s: "Still waiting for
-  //    SoundCloud"
-  //  - the moment the song's position actually moves: the ring widens and
-  //    fades out, revealing SoundCloud's own pause button underneath
-  //
-  // Why it no longer stutters: the indicator is drawn in its own layer on
-  // top of the page, not inside SoundCloud's button. SoundCloud rewrites its
-  // buttons several times while a song loads, which used to delete and
-  // restart the spinner. The ring now lives for the whole wait, turns on the
-  // browser's compositor (smooth even while the page is busy), and is only
-  // ever moved with transforms. Playback itself is never touched: the layer
-  // ignores the mouse, and SoundCloud's own button underneath gets the clicks.
   function installPlayFeedback() {
     const selector = `${PLAY_CONTROL}, .playControls__play`;
     const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
     const pauseGlyph = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='9.5' y='8' width='4.5' height='16' rx='1.2' fill='%23fff'/%3E%3Crect x='18' y='8' width='4.5' height='16' rx='1.2' fill='%23fff'/%3E%3C/svg%3E\")";
-    // The ring's faint track is a tint of the accent, so it follows the theme too.
     const ringTrack = 'var(--sc-wf-track, color-mix(in srgb, var(--sc-wf-accent, #f50) 18%, transparent))';
     const css = document.createElement('style');
     css.textContent = `
@@ -3445,8 +3004,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       }
     `;
     document.head.append(css);
-    // One layer for page buttons (scrolls with the page, even while the page
-    // is busy) and one for the bottom player (fixed, like the player).
     const layers = {};
     function layerFor(fixed) {
       const name = fixed ? 'fixed' : 'page';
@@ -3479,13 +3036,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     function buffering(button) {
       return button?.matches('.sc-button-buffering, .buffering, .m-buffering, [aria-busy="true"]');
     }
-    // The song's length for working out its position. The player may show
-    // the time remaining instead of the length ("-2:31"): songLength() turns
-    // that back into the length (multiplying the progress by the remaining
-    // time made the position fall once a song was past half way, so a resumed
-    // song never counted as started). Kept for a few seconds per song, so the
-    // two clocks updating at slightly different moments cannot make the
-    // position jitter backwards.
     let knownLength = { key: '', at: 0, value: NaN };
     function lengthNow() {
       const shownLength = clockSeconds(inPlayer('.playbackTimeline__duration'));
@@ -3499,15 +3049,12 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     function progress() {
       const width = inPlayer('.playbackTimeline__progressBar')?.style.width || '';
       const length = lengthNow();
-      // Percentages are independent of player resizing and update more often
-      // than the visible whole-second clock. Never use a pixel width.
       if (width.endsWith('%') && length > 0 && Number.isFinite(parseFloat(width))) {
         return parseFloat(width) * length / 100;
       }
       const passed = clockSeconds(inPlayer('.playbackTimeline__timePassed'));
       return passed >= 0 ? passed : NaN;
     }
-    // Coalesce bursts of clock changes into one check per frame.
     function scheduleCheck() {
       if (!state || checkQueued) return;
       checkQueued = true;
@@ -3533,7 +3080,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       pressed = null;
     }
 
-    // ---- The indicator ----
     function build(button) {
       const indicator = document.createElement('span');
       indicator.className = 'sc-wf-indicator';
@@ -3546,8 +3092,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       indicator.append(disc, ring, label);
       return indicator;
     }
-    // Where the button is. A hidden button (SoundCloud shows some only on
-    // hover) keeps the last place it was seen.
     function measure(button) {
       const rect = button.getBoundingClientRect();
       if (!rect.width || !rect.height) return null;
@@ -3555,14 +3099,10 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       return { fixed, x: rect.left + (fixed ? 0 : scrollX), y: rect.top + (fixed ? 0 : scrollY), w: rect.width, h: rect.height, bottom: rect.bottom };
     }
     function styleIndicator(button) {
-      // Round play buttons get the optimistic "pause" disc in their own color;
-      // the bottom player's plain icon gets just the ring.
       const round = !button.closest('.playControls');
       const color = round ? getComputedStyle(button).backgroundColor : '';
       const opaque = color && !/rgba\(.*,\s*0(?:\.0+)?\)$|transparent/.test(color);
       const indicator = state.indicator;
-      // The indicator's layer sits outside the player, so the theme's accent
-      // (set on the player's waveform) does not reach it: set it here.
       const bar = inPlayer('.playbackTimeline__progressBar');
       const accent = colors?.orange || (bar ? usableColor(getComputedStyle(bar).backgroundColor, FALLBACK_ORANGE) : FALLBACK_ORANGE);
       indicator.style.setProperty('--sc-wf-accent', accent);
@@ -3577,13 +3117,11 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       const { indicator } = state;
       const moving = state.spot && (state.spot.fixed !== spot.fixed || Math.abs(state.spot.x - spot.x) > 2 || Math.abs(state.spot.y - spot.y) > 2);
       if (state.spot && state.spot.fixed !== spot.fixed && !reducedMotion.matches) {
-        // Moving between the page and the bottom player: start from where it
-        // is on screen now, then glide there.
         const from = { x: state.spot.x - (state.spot.fixed ? 0 : scrollX), y: state.spot.y - (state.spot.fixed ? 0 : scrollY) };
         indicator.classList.remove('is-travelling');
         indicator.style.transform = `translate(${from.x + (spot.fixed ? 0 : scrollX)}px, ${from.y + (spot.fixed ? 0 : scrollY)}px)`;
         layerFor(spot.fixed).append(indicator);
-        void indicator.offsetWidth; // Commit the starting point (only on this rare move).
+        void indicator.offsetWidth;
         indicator.classList.add('is-travelling');
       } else if (indicator.parentElement !== layerFor(spot.fixed)) {
         layerFor(spot.fixed).append(indicator);
@@ -3608,7 +3146,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       state.indicator.classList.toggle('is-slow', !!text);
       if (notice.textContent !== text) notice.textContent = text;
     }
-    // done: the song started (ring widens and fades); otherwise cancelled.
     function finish(done) {
       if (!state) return;
       clearTimeout(timer);
@@ -3619,8 +3156,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       state = null;
       notice.textContent = '';
     }
-    // If SoundCloud replaced the button, follow the song's new button, or
-    // glide down to the bottom player's.
     function retarget() {
       if (state.button.isConnected && location.pathname === state.page) return;
       if (state.retryAt > Date.now()) return;
@@ -3662,22 +3197,14 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       state.evidence = result.evidence;
       if (result.started) { finish(true); return; }
       say(age >= 12000 ? 'Still waiting for SoundCloud' : age >= 1500 ? 'Starting…' : '');
-      // No timeout: a stalled request keeps its indicator until it plays,
-      // the user cancels it with Pause, or another song is requested. Clock
-      // changes trigger checks directly; this slower poll is only a fallback
-      // (and catches the button moving because the page changed around it).
-      // The indicator scrolls with the page by itself; re-measure only now and
-      // then, to follow the button if the page shifts around it.
       if (Date.now() - (state.placedAt || 0) > 500) { state.placedAt = Date.now(); schedulePlace(); }
       timer = setTimeout(check, 250);
     }
     function bounce(button) {
       if (reducedMotion.matches || typeof button.animate !== 'function') return;
-      // CSS scale preserves SoundCloud's own positioning transforms on artwork.
-      try { button.animate([{ scale: '0.9' }, { scale: '1.06', offset: 0.6 }, { scale: '1' }], { duration: 240, easing: 'ease-out' }); } catch { /* Optional. */ }
+      try { button.animate([{ scale: '0.9' }, { scale: '1.06', offset: 0.6 }, { scale: '1' }], { duration: 240, easing: 'ease-out' }); } catch { }
     }
 
-    // ---- Input ----
     document.addEventListener('pointerdown', event => {
       if (event.target instanceof Element && event.target.closest('.playbackTimeline__progressWrapper')) {
         seeking = true;
@@ -3687,16 +3214,13 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     document.addEventListener('keydown', event => {
       if (state && event.target instanceof Element && event.target.closest('.playbackTimeline')) state.evidence = null;
     }, true);
-    // Press: react before the click even happens (SoundCloud acts on release).
     document.addEventListener('pointerdown', event => {
       if (event.button !== 0) return;
       const button = buttonFor(event);
       if (!button) return;
       release(); pressed = button;
-      // Measure before the press shrinks it, so the disc matches its real size.
       pressedSpot = { button, spot: measure(button) };
       button.classList.add('sc-wf-pressed');
-      // Start fetching the waveform of the song about to play.
       if (!playing(button)) {
         const key = button.matches('.playControls__play') ? '' : clickedSong(event);
         if (key && key !== currentKey) void fetchSamples(key).catch(() => {});
@@ -3713,7 +3237,7 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       if (!button) return;
       release();
       bounce(button);
-      if (playing(button)) { finish(false); return; } // Pause cancels a pending start too.
+      if (playing(button)) { finish(false); return; }
       finish(false);
       const key = button.matches('.playControls__play') ? activeTrack()
         : clickSongs.has(event) ? clickSongs.get(event) : clickedSong(event);
@@ -3721,16 +3245,12 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
       styleIndicator(button);
       place(pressedSpot?.button === button ? pressedSpot.spot : null);
       pressedSpot = null;
-      // Show it in the same frame: the optimistic disc at once, the ring after
-      // a short delay (see the CSS), so quick starts never show a spinner.
       state.indicator.classList.add('is-shown');
       check();
     }, true);
   }
   installPlayFeedback();
 
-  // A small, bounded check also handles SPA navigation and player replacement.
-  // No audio interception, framework hooks, API keys, or synthetic seek events.
   let watchedPlayer = null;
   const relevant = '.playbackSoundBadge__titleLink, .playbackTimeline, .playbackTimeline__progressWrapper, .playbackTimeline__progressBar';
   function containsPlayerPart(nodes) {
@@ -3739,8 +3259,6 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
     }
     return false;
   }
-  // The observer already batches changes. Ignore elapsed-time text and our
-  // own canvases, labels and hover updates, but respond to a new song at once.
   const playerWatcher = new MutationObserver(records => {
     for (const record of records) {
       if (record.type === 'attributes'
@@ -3769,3 +3287,4 @@ const big = peakAt(Math.round(x), ceiling[Math.round(x)]);
   });
   checkPlayer();
 })(Math, Array, Number, Map, Float32Array, Float64Array, Path2D, performance, Infinity);
+});
