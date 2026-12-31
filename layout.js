@@ -1,29 +1,3 @@
-// ==UserScript==
-// @name         SoundCloud Layout
-// @namespace    local.soundcloud.layout
-// @version      1.41.0
-// @description  A tidier SoundCloud for big Likes lists: a fast-scroll rail with song previews, year markers and the playing song; a filter bar with sorting; compact song rows; fewer promotions.
-// @match        https://soundcloud.com/*
-// @match        https://www.soundcloud.com/*
-// @run-at       document-start
-// @sandbox      raw
-// @grant        none
-// @noframes
-// @license      MIT
-// ==/UserScript==
-
-// SoundCloud Layout 1.41.0
-
-// Sorting Likes requires "SoundCloud Likes & Long Lists" 1.17.0 or newer.
-// Works on its own. With "SoundCloud Likes & Long Lists" 1.8.5 or later also
-// turned on, the song position and jumps work on lists drawn as a window
-// (where most songs are not on the page at any moment), and the fast-scroll
-// rail previews song titles and shows when you liked them. The order of
-// Playlists and what happens between songs ("Load early", "Close gaps") are
-// carried out by that script ("Close gaps" also needs "SoundCloud Bottom
-// Player Waveform"). How the veins look is drawn, and previewed in the
-// settings, by "SoundCloud Bottom Player Waveform" 1.50.0 or newer.
-
 (() => {
   'use strict';
 
@@ -31,19 +5,12 @@
   if (window[KEY]) return;
   window[KEY] = true;
 
-  // ===========================================================================
-  // Settings
-  // ===========================================================================
-
   const STORE = 'sc-layout-settings-v1';
-  // `flag` is the word added to <html data-scl="..."> while the setting is on.
-  // `relayout` settings change the height of songs in lists. One with a `size`
-  // is a number, or null for the usual look; it is also written as a CSS variable.
   const OPTIONS = [
-    { key: 'harkonnen', flag: 'harkonnen', on: false,
-      hint: 'Plain black with fine, vein-like threads across SoundCloud in dark mode. Keeps cover art in color.' },
+    { key: 'harkonnen', flag: 'harkonnen', on: true,
+      hint: 'new theme.' },
     { key: 'listBar', flag: 'list-bar', on: true,
-      hint: 'SoundCloud\'s filter and grid/list buttons in one bar that stays under the header while you scroll.' },
+      hint: 'SoundCloud\'s filter and grid/list buttons in one bar that stays under the header while you scroll' },
     { key: 'scrubber', flag: 'scrubber', on: true,
       hint: 'Drag to browse Likes by month. Click the marker to return to the playing song. Short results use normal scrolling.' },
     { key: 'hideScrollbar', flag: 'hide-scrollbar', on: true,
@@ -76,14 +43,11 @@
     { key: 'rowGap', flag: 'row-gap', size: ['--scl-gap', 'px'], on: null, relayout: true, label: 'Space', min: 0, max: 64, step: 2 },
     { key: 'gridColumns', flag: 'grid-columns', size: ['--scl-columns', ''], on: null, relayout: true, label: 'Per row', min: 3, max: 10, step: 1 },
     { key: 'gridGap', flag: 'grid-gap', size: ['--scl-grid-gap', 'px'], on: null, relayout: true, label: 'Space', min: 0, max: 64, step: 2 },
-    // On a song's own page.
     { key: 'songArt', song: 'no-art', on: true },
     { key: 'songField', song: 'no-field', on: true },
     { key: 'songComments', song: 'no-comments', on: true },
     { key: 'songSide', song: 'no-side', on: true },
   ];
-  // How the veins look, on the big waveforms and in the bottom player: each from
-  // 0 to 200, with 100 the usual. The Bottom Player Waveform script draws them.
   const LOOKS = {
     light: ['Brightness', 'How bright the strands are.'],
     contrast: ['Contrast', 'How much darker the part still to come is.'],
@@ -113,10 +77,7 @@
     bar: [['Light', ['light', 'contrast', 'falloff', 'trail', 'tips', 'glow', 'head']], ['Strands', ['density', 'thick', 'height', 'loose']]],
   };
   const lookKey = (kind, name) => `${kind}.${name}`;
-  // A small drawing of each one below, three to a row.
   const LOOKS_ART = 'data:image/webp;base64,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';
-  // Ready-made looks for the big waveforms. Each sets how strands grow and what
-  // they follow (what it leaves out goes back to 100), and leaves the light as it is.
   const PRESETS = [
     ['Usual', {}],
     ['Reeds', { lean: 60, waves: 40, curl: 40, clumps: 50, roots: 60 }],
@@ -144,7 +105,7 @@
   function load() {
     try {
       const { tightGrid, ...saved } = JSON.parse(localStorage.getItem(STORE) || '{}');
-      if (tightGrid) saved.gridGap ??= 16; // Before 1.27.0 this was a switch.
+      if (tightGrid) saved.gridGap ??= 16;
       return { ...DEFAULTS, ...saved };
     }
     catch { return { ...DEFAULTS }; }
@@ -153,12 +114,7 @@
   function save() {
     try { localStorage.setItem(STORE, JSON.stringify(settings)); stored = true; } catch { stored = false; }
   }
-  // Flags go in an attribute rather than classes, so SoundCloud resetting the
-  // page's classes cannot switch them off. The attribute is always present
-  // while this script runs (even with no flags), which is how the Likes &
-  // Long Lists script knows to follow these settings.
   function applyFlags() {
-    // Most flags mark a setting that is on; a few mark one turned off (the default is on).
     const root = document.documentElement;
     const on = option => option.size ? settings[option.key] != null : Boolean(settings[option.key]) !== Boolean(option.flagWhenOff);
     if (!root) return;
@@ -174,7 +130,6 @@
       if (root.style.getPropertyValue(size[0]) !== value) root.style.setProperty(size[0], value);
     }
   }
-  // At the very start the page may not have its root element yet.
   function whenRoot(run) {
     if (document.documentElement) { run(); return; }
     const observer = new MutationObserver(() => {
@@ -185,23 +140,14 @@
     observer.observe(document, { childList: true });
   }
 
-  // ===========================================================================
-  // Styles
-  // ===========================================================================
-
   const ROW = '.soundList__item';
-  // Inline vector details are painted as CSS backgrounds. No extra rows,
-  // font requests, timers or animation loops are required.
   const etching = (width, height, graphic, aspect = 'xMidYMid meet') =>
     'data:image/svg+xml,' + encodeURIComponent(
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="${aspect}" fill="#f4f3ed">${graphic}</svg>`
     );
 
-  // Veins: threads that wander along a line, cross and taper to nothing.
-  // Drawn once, from a fixed seed, as plain SVG backgrounds. With a `strength`
-  // below 1 they are fainter and dissolve all the way out to both ends.
   function veins(length, depth, { seed, line, sway, threads, upright = false, strength = 1 }) {
-    const random = () => { // A small repeatable random number generator.
+    const random = () => {
       seed = (seed + 0x6D2B79F5) | 0;
       let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
@@ -232,8 +178,6 @@
     const [w, h] = upright ? [depth, length] : [length, depth];
     return etching(w, h, `<g fill="none" stroke="#d6d6d2" stroke-linejoin="round">${paths.join('')}</g>`, 'none');
   }
-  // Shade over an artist's picture: black at the bottom, dark up to the top of
-  // the waveform, then lighter; and dark in the corner where the title is.
   const SHADE = (wave, clear) => `radial-gradient(ellipse 240px 84px at 100% 0,rgba(0,0,0,.78),rgba(0,0,0,.5) 50%,transparent),
     radial-gradient(ellipse 78% 190px at 0 0,rgba(0,0,0,.82),rgba(0,0,0,.6) 45%,transparent),
     linear-gradient(0deg,#000,rgba(0,0,0,.9) calc(${wave} * .5),rgba(0,0,0,.8) ${wave},rgba(0,0,0,.34) ${clear},rgba(0,0,0,.3))`;
@@ -244,28 +188,23 @@
   const STYLES = `
 html { --scl-accent: #ff5500; --scl-header: 46px; --scl-bg: #fff; --scl-bar-z: 5; }
 
-/* --- Fewer promotions -------------------------------------------------- */
 html[data-scl~="no-promos"] .header__upsellWrapper,
 html[data-scl~="no-promos"] .header__forArtistsButton,
 html[data-scl~="no-promos"] .l-product-banners,
 html[data-scl~="no-promos"] .playControls__panel.m-upsell-styling { display: none !important; }
 html[data-scl~="no-footer"] .l-collection .l-footer { display: none !important; }
 
-/* --- Song rows (list view) --------------------------------------------- */
 html[data-scl~="no-comment-box"] ${ROW} .commentForm { display: none !important; }
 html[data-scl~="no-waveform-comments"] ${ROW} .waveformCommentsNode,
 html[data-scl~="no-waveform-comments"] ${ROW} .commentPlaceholder,
 html[data-scl~="no-waveform-comments"] ${ROW} .commentPopover__wrapper { display: none !important; }
 
-/* Hidden buttons move after "More", so no gap is left between Like and More. */
 html[data-scl~="quiet-actions"] ${ROW} .soundActions .sc-button-group { display: flex; align-items: center; }
 html[data-scl~="quiet-actions"] ${ROW} :is(.sc-button-repost, .sc-button-share, .sc-button-copylink):not(.sc-button-selected) {
   order: 1; opacity: 0; transition: opacity 120ms ease;
 }
 html[data-scl~="quiet-actions"] ${ROW} :is(:hover, :focus-within) :is(.sc-button-repost, .sc-button-share, .sc-button-copylink) { opacity: 1; }
 
-/* Compact rows lay the song out explicitly, so they do not depend on how
-   SoundCloud positions the artwork. */
 html[data-scl~="compact"] ${ROW} .sound__body { display: flex !important; align-items: flex-start; gap: 14px; min-height: 0 !important; }
 html[data-scl~="compact"] ${ROW} .sound__artwork {
   position: static !important; float: none !important; flex: none; margin: 0 !important;
@@ -283,12 +222,10 @@ html[data-scl~="compact"] ${ROW} .sound__footerRight { margin-top: 6px !importan
 html[data-scl~="compact"] ${ROW} { margin: 0 !important; padding-top: 10px !important; padding-bottom: 10px !important; }
 html[data-scl~="compact"] ${ROW} .sound { margin: 0 !important; padding: 0 !important; }
 
-/* --- The playing song in lists ------------------------------------------ */
 html[data-scl~="highlight-playing"] .soundList__item.scl-playing {
   box-shadow: inset 3px 0 0 var(--scl-accent); background-color: color-mix(in srgb, var(--scl-accent) 7%, transparent);
 }
 
-/* --- Rounded artwork and row highlight ---------------------------------- */
 html[data-scl~="modern"] ${ROW} .sound__artwork :is(.image, .image > span),
 html[data-scl~="modern"] .playbackSoundBadge__avatar :is(.image, .image > span) { border-radius: 6px; overflow: hidden; }
 html[data-scl~="modern"] .playableTile__artwork :is(.image, .image > span, .playableTile__imageOverlay) { border-radius: 8px; overflow: hidden; }
@@ -301,29 +238,24 @@ html[data-scl~="modern"] :is(${ROW}, .badgeList__item, .playControls, .collectio
   outline: 2px solid var(--scl-accent) !important; outline-offset: 2px; border-radius: 4px;
 }
 
-/* --- List bar: SoundCloud's own filter and view buttons, tidied, kept in view --- */
 html[data-scl~="list-bar"] .collection__likesSection .collectionSection__top {
   position: sticky; top: var(--scl-header); z-index: var(--scl-bar-z);
   display: flex; align-items: center; gap: 10px; min-height: 52px; box-sizing: border-box;
   padding-top: 8px !important; padding-bottom: 8px !important; margin-bottom: 8px !important;
   background: var(--scl-bg);
 }
-/* As wide as a highlighted row, so rows passing underneath never show at its sides. */
 html[data-scl~="list-bar"] .collection__likesSection .collectionSection__top::before {
   content: ""; position: absolute; inset: 0 -12px; background: var(--scl-bg); z-index: -1;
 }
-/* A hairline under the bar, only once it is pinned under the header. */
 html[data-scl~="list-bar"] .collection__likesSection .collectionSection__top::after {
   content: ""; position: absolute; left: -12px; right: -12px; bottom: 0; height: 1px;
   background: color-mix(in srgb, currentColor 12%, transparent); opacity: 0; transition: opacity 150ms ease;
 }
 html[data-scl~="list-bar"] .collection__likesSection .collectionSection__top.scl-stuck::after { opacity: 1; }
-/* The tabs above already say Likes; keep the heading for screen readers only. */
 html[data-scl~="list-bar"] .collection__likesSection .collectionSection__subHeading,
 html[data-scl~="list-bar"] .collection__likesSection .listDisplayToggle__title {
   position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
-/* Filter on the left, view buttons on the right. */
 html[data-scl~="list-bar"] .collection__likesSection .collectionSection__top > .collectionSection__filters { order: 1; margin: 0 !important; }
 html[data-scl~="list-bar"] .collection__likesSection .collectionSection__top > .collectionSection__flexFill { order: 2; flex: 1; }
 html[data-scl~="list-bar"] .collection__likesSection .collectionSection__top > .collectionSection__action { order: 3; margin: 0 !important; }
@@ -338,7 +270,6 @@ html[data-scl~="list-bar"] .collection__likesSection .collectionSection__filters
 html[data-scl~="list-bar"] .collection__likesSection .collectionSection__filters .textfield__input:focus {
   outline: none; border-color: var(--scl-accent) !important; background-color: color-mix(in srgb, currentColor 9%, transparent) !important;
 }
-/* Sorting uses a native menu and one direction button, beside the view switch. */
 .collection__likesSection .scl-sort {
   order: 2; display: inline-flex; align-items: center; flex: none; height: 34px;
   color: var(--scl-ink, inherit); background: color-mix(in srgb, currentColor 6%, transparent);
@@ -378,7 +309,6 @@ html[data-scl~="list-bar"] .collection__likesSection .collectionSection__filters
     width: 100%; max-width: none;
   }
 }
-/* The grid/list buttons as one two-part switch. */
 html[data-scl~="list-bar"] .collection__likesSection .listDisplayToggle__options {
   display: flex; gap: 2px; padding: 2px; margin: 0; border-radius: 10px;
   background: color-mix(in srgb, currentColor 6%, transparent);
@@ -396,8 +326,6 @@ html[data-scl~="list-bar"] .collection__likesSection .listDisplayToggle__options
 .scl-found { animation: scl-found 1.4s ease-out; }
 @keyframes scl-found { from { box-shadow: inset 0 0 0 2px var(--scl-accent); } to { box-shadow: inset 0 0 0 2px transparent; } }
 
-/* --- Fast-scroll rail -------------------------------------------------- */
-/* The page's own scrollbar is hidden only while the rail is showing. */
 html[data-scl~="hide-scrollbar"][data-scl-rail] { scrollbar-width: none; }
 html[data-scl~="hide-scrollbar"][data-scl-rail]::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .scl-rail {
@@ -429,7 +357,6 @@ html[data-scl~="hide-scrollbar"][data-scl-rail]::-webkit-scrollbar { display: no
   color: color-mix(in srgb, var(--scl-ink) 68%, transparent); transition: opacity 120ms ease;
 }
 .scl-rail__label:hover { color: var(--scl-ink); }
-/* One month beside the thumb during a scroll. The preview includes its own month. */
 .scl-rail__month {
   position: absolute; right: 24px; transform: translateY(-50%); padding: 2px 4px;
   font: 500 11px/16px system-ui, sans-serif; color: var(--scl-ink);
@@ -443,7 +370,6 @@ html[data-scl~="hide-scrollbar"][data-scl-rail]::-webkit-scrollbar { display: no
 }
 .scl-rail__thumb::before { content: ""; position: absolute; inset: 0 -3px; pointer-events: auto; }
 .scl-rail:focus-visible .scl-rail__thumb { outline: 2px solid var(--scl-accent); outline-offset: 2px; }
-/* Keep a separate hit area so the thumb is still draggable beside the song. */
 .scl-rail__now {
   position: absolute; left: 0; width: 14px; height: 22px; margin-top: -11px;
   display: grid; place-items: center; opacity: 1; transition: opacity 150ms ease;
@@ -453,7 +379,6 @@ html[data-scl~="hide-scrollbar"][data-scl-rail]::-webkit-scrollbar { display: no
   background: var(--scl-accent); box-shadow: 0 0 0 2px var(--scl-bg);
 }
 .scl-rail__now.is-hidden { opacity: 0; pointer-events: none; }
-/* Two compact lines, with room reserved for the month even on long titles. */
 .scl-bubble {
   position: fixed; right: 70px; z-index: var(--scl-bar-z); transform: translateY(-50%);
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
@@ -482,7 +407,6 @@ html[data-scl~="hide-scrollbar"][data-scl-rail]::-webkit-scrollbar { display: no
 .scl-bubble__artist:empty + .scl-bubble__meta { grid-column: 1 / -1; margin-left: 0; }
 .scl-bubble > div:empty { display: none; }
 
-/* --- Sizes and shapes chosen in the settings ---------------------------- */
 html[data-scl~="art-size"] ${ROW} .sound__artwork,
 html[data-scl~="art-size"] ${ROW} .sound__artwork :is(.sound__coverArt, .image, .image > span) { width: var(--scl-art) !important; height: var(--scl-art) !important; }
 html[data-scl~="wave-height"] ${ROW} :is(.sound__waveform, .sound__waveform .waveform) { height: var(--scl-wave) !important; }
@@ -499,7 +423,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   border-radius: var(--scl-round) !important; overflow: hidden;
 }
 
-/* --- Settings: a small model of the page ------------------------------- */
 .scl-studio {
   --sclm-ink: var(--scl-ink, #333); --sclm-bg: var(--scl-bg, #fff); --sclm-lit: var(--scl-accent);
   --sclm-edge: color-mix(in srgb, var(--sclm-ink) 14%, transparent); --sclm-dim: color-mix(in srgb, var(--sclm-ink) 62%, transparent);
@@ -540,11 +463,9 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
 .scl-studio__stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .scl-studio__stage::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 1px var(--sclm-edge); pointer-events: none; }
 .scl-studio .scl-studio__box:focus-visible { outline: none; }
-/* The name of the part you point at, next to it. */
 .scl-tag { position: absolute; z-index: 1; left: 0; top: 0; padding: 2px 7px; background: var(--sclm-ink); color: var(--sclm-bg); font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 100ms ease; }
 .scl-tag.is-on { opacity: 1; }
 
-/* Inspector. Search and the waveform target stay put while the settings scroll. */
 .scl-panel { flex: none; display: flex; flex-direction: column; box-sizing: border-box; width: clamp(356px, 30vw, 410px); border-left: 1px solid var(--sclm-edge); min-height: 0; }
 .scl-panel__pane { flex: 1; overflow: hidden auto; min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--sclm-unlit) transparent; padding: 0 17px 20px; scrollbar-gutter: stable; }
 .scl-studio .scl-filtered { display: none !important; }
@@ -582,7 +503,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
 .scl-value::-webkit-inner-spin-button, .scl-value::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .scl-line.is-own .scl-entry, .scl-entry:focus-within { color: var(--sclm-ink); }
 .scl-line input { appearance: none; -webkit-appearance: none; margin: 0; background: none; cursor: pointer; }
-/* A switch and a slider are both a line with a dot on it. */
 .scl-line input[type="checkbox"] { position: relative; width: 28px; height: 16px; }
 .scl-line input[type="checkbox"]::before { content: ""; position: absolute; left: 0; right: 0; top: 7.5px; height: 1px; background: var(--sclm-unlit); transition: background-color 140ms ease; }
 .scl-line input[type="checkbox"]::after { content: ""; position: absolute; left: 0; top: 3.5px; width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box; border: 1px solid var(--sclm-dim); background: var(--sclm-bg); transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease; }
@@ -606,7 +526,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
 .scl-studio .scl-pick__one[aria-pressed="true"] { border-color: var(--sclm-lit); }
 .scl-note { margin: 0; padding-bottom: 6px; color: var(--sclm-dim); }
 
-/* The section for the waveforms. */
 .scl-wave { position: absolute; inset: 0; display: none; flex-direction: column; justify-content: space-evenly; box-sizing: border-box; padding: 10px 5cqw; background: var(--sclm-bg); container-type: size; }
 .is-wave .scl-wave { display: flex; } .is-wave .sclm { visibility: hidden; }
 .scl-studio .scl-wave__view { position: relative; flex: none; display: grid; gap: clamp(8px, 4cqh, 34px); width: 100%; text-align: left; opacity: .5; cursor: pointer; touch-action: none; transition: opacity 140ms ease; }
@@ -616,12 +535,9 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
 [aria-pressed="true"] > .scl-wave__part > .scl-wave__name { color: var(--sclm-ink); } [aria-pressed="true"] > .scl-wave__part > .scl-wave__name::before { opacity: 1; background: var(--sclm-lit); }
 .scl-wave__art { position: relative; }
 .scl-wave__art--page { height: clamp(96px, 30cqh, 236px); } .scl-wave__art--row { height: 60px; }
-/* The player's, a little larger than it is there. */
 .scl-wave__hold { height: 60px; } .scl-wave__art--bar { width: calc(100% / 1.5); height: 38px; transform: scale(1.5); transform-origin: 0 0; }
 .scl-wave__missing { margin: auto; color: var(--sclm-dim); } .scl-wave:has(> .scl-wave__missing:not([hidden])) > :not(.scl-wave__missing) { display: none; }
-/* The middle, where every one of these sliders starts. */
 .scl-panel__pane--look .scl-line--slide input[type="range"] { background: linear-gradient(var(--sclm-unlit), var(--sclm-unlit)) center / 1px 7px no-repeat; }
-/* The ready-made looks, drawn small. */
 .scl-looks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; padding: 6px 0 8px; }
 .scl-studio .scl-look { display: grid; gap: 3px; text-align: left; color: var(--sclm-dim); transition: color 120ms ease; } .scl-studio .scl-look:is(:hover, :focus-visible, [aria-pressed="true"]) { color: var(--sclm-ink); }
 .scl-look__art { width: 100%; max-width: 126px; aspect-ratio: 84 / 39; background: url(${LOOKS_ART}) 0 0 / 300% 300% no-repeat; opacity: .72; transition: opacity 140ms ease; }
@@ -675,7 +591,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   .scl-panel__pane { flex: none; overflow: visible; }
 }
 
-/* The model, drawn at full size and then shrunk to fit. */
 .sclm {
   position: absolute; top: 0; left: 0; width: 1240px; height: 740px; overflow: hidden; transform-origin: 0 0; box-sizing: border-box;
   background: var(--sclm-bg); user-select: none; -webkit-user-select: none;
@@ -692,7 +607,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
 .sclm-part { cursor: pointer; border-radius: 3px; outline: 1px solid transparent; outline-offset: 5px; transition: opacity 140ms ease, outline-color 100ms ease; }
 .sclm-part.is-hot { outline-color: color-mix(in srgb, var(--sclm-ink) 60%, transparent); }
 .sclm-part.is-open { outline-color: color-mix(in srgb, var(--sclm-ink) 32%, transparent); }
-/* What can be clicked: a dot on the corner of one of each kind, and a faint outline. */
 .sclm-part.is-spot:not(.sclm-row__back, .sclm-tile__back, .sclm-tools__back, .sclm-head__back, .sclm-rail, .sclm-player) { outline-color: color-mix(in srgb, var(--sclm-ink) 17%, transparent); }
 .sclm-row__back { --dot-x: -4px; --dot-y: calc(50% - 4px); } :is(.sclm-head__back, .sclm-player) { --dot-x: 40px; --dot-y: calc(50% - 3px); } .sclm-tools__back { --dot-x: -4px; --dot-y: calc(50% - 4px); } .sclm-rail { --dot-x: 14px; --dot-y: -14px; } .sclm-scroll { --dot-x: 2px; --dot-y: 104px; } .sclm-tile__back { --dot-y: calc(100% + 1px); }
 :is(.sclm-player__wave, .sclm-offer) { --dot-x: -9px; --dot-y: -9px; }
@@ -700,7 +614,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
 .is-spot:not(.sclm-row__back, .sclm-tile__back, .sclm-tools__back, .sclm-head__back, .sclm-rail, .sclm-scroll, .sclm-foot, .sclm-player) { position: relative; }
 .is-spot::before { content: ""; position: absolute; z-index: 1; left: var(--dot-x, -9px); top: var(--dot-y, -9px); width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--sclm-ink) 72%, var(--sclm-bg)); box-shadow: 0 0 0 4px var(--sclm-bg); transition: transform 140ms ease, background-color 140ms ease; }
 .is-spot:is(.is-hot, .is-open)::before { background: var(--sclm-lit); transform: scale(1.5); }
-/* Switched off: a faint outline remains, to switch it on again. */
 .is-off { opacity: .42; outline: 1px dashed color-mix(in srgb, var(--sclm-ink) 50%, transparent); outline-offset: 0; }
 .is-off:is(.is-hot, .is-open) { opacity: .8; }
 :is(.sclm-faces, .sclm-mark, .sclm-offer, .sclm-field--more).is-off { display: none; }
@@ -795,17 +708,12 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   html[data-scl~="modern"] ${ROW}, html[data-scl~="quiet-actions"] ${ROW} * { transition: none !important; }
   ${HK} :is(.sc-button-play,.sc-button-pause,.playControls__play) { transition: none !important; }
 }
-/* Giedi Prime, pared down. Black, one typeface, two greys and white. No boxes,
-   rings or rules on the page: the only ornament is a vein, and it always means
-   something (the length of the list, the playing song).
-   The light theme, cover art and hit areas are left alone. */
 @media (forced-colors: none) {
   ${HK} {
     --hk-white: #d6d6d2;
     --hk-grey: #9c9d9a;
     --hk-dim: #80817d;
-    --hk-edge: rgba(226,228,222,.15); /* Only around things that float over the page. */
-    /* SoundCloud's own face first, so restyled and untouched text match. */
+    --hk-edge: rgba(226,228,222,.15);
     --hk-type: "Söhne", "Helvetica Neue", "Helvetica", Arial, sans-serif;
     --scl-bg: #000 !important;
     --scl-ink: var(--hk-white) !important;
@@ -815,10 +723,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     --hk-knot: url("${knot}");
     scrollbar-color: #6c6d69 #000;
   }
-  /* SoundCloud's dark theme reads its colors from these. Setting them here
-     reaches menus, dialogs, tags and pages this script never names. They hang
-     on the site's own dark class, so they let go the moment it turns light
-     (and the light/dark check above keeps seeing the site's real colors). */
   ${HK} body.theme-dark, ${HK} body.theme-dark :is(.theme-dark,.theme-light) {
     --surface-color: #000; --surface-rgb: 0,0,0;
     --background-surface-color: #000; --background-highlight-color: #161615;
@@ -836,7 +740,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     --link-standard-text-decoration: none; --link-standard-hover-text-decoration: none;
     --button-primary-background-color: #000; --button-primary-active-background-color: #000;
     --button-primary-font-color: #d6d6d2; --button-primary-active-font-color: #d6d6d2; --button-primary-hover-font-color: #eee;
-    /* Off is grey, pointed at is white, on is white. */
     --button-secondary-background-color: #000; --button-secondary-active-background-color: #000;
     --button-secondary-disabled-background-color: #000; --button-secondary-selected-background-color: #000;
     --button-secondary-selected-active-background-color: #000;
@@ -851,7 +754,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     --input-focused-background-color: #000; --input-focused-border-color: #d6d6d2; --input-default-font-color: #d6d6d2; --input-focused-font-color: #d6d6d2;
     --input-placeholder-background-color: #000; --input-placeholder-border-color: rgba(226,228,222,.3); --input-placeholder-font-color: #9c9d9a;
     --input-invalid-background-color: #000;
-    /* SoundCloud's own sizes, in the regular weight. */
     --typography-display1-font: 400 4.2857rem/2.5714rem "Söhne", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; --typography-display1-font-weight: 400;
     --typography-display2-font: 400 2.857rem/2.5714rem "Söhne", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; --typography-display2-font-weight: 400;
     --typography-display3-font: 400 2.2857rem/2.5714rem "Söhne", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; --typography-display3-font-weight: 400;
@@ -867,17 +769,14 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     --toggle-off-body-color: #6c6d69; --toggle-off-body-hover-color: #9c9d9a; --toggle-off-handle-color: #000; --toggle-off-handle-hover-color: #000;
     --toggle-focused-box-shadow: 0 0 0 2px #000, 0 0 0 3px #d6d6d2;
   }
-  /* No underlines. Links in running text are grey and turn white instead. */
   ${HK} :is(a,a:hover,a:focus,a *) { text-decoration: none !important; }
   ${HK}::selection { background: var(--hk-white); color: #000; }
   ${HK} body {
-    /* Leave the computed background-color available to the site theme detector. */
     background-image: linear-gradient(#000,#000) !important;
     accent-color: var(--hk-white);
   }
   ${HK} :is(.l-collection,.collection__likesSection,.l-collection .l-main) { background-color: #000 !important; }
 
-  /* --- Header and tabs. Underline the active page. --- */
   ${HK} header.header { background: #000 !important; box-shadow: none !important; border-bottom-color: transparent !important; }
   ${HK} .header :is(.header__navMenu,.header__navMenuItem,.header__userNav,.header__inner) { background-color: transparent !important; }
   ${HK} .header .header__navMenu > li > a.selected,
@@ -890,7 +789,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     font-family: var(--hk-type) !important; font-size: 13px !important; font-weight: 400 !important;
   }
 
-  /* --- Search and filter: words on black, a line only while you type --- */
   ${HK} .header :is(.headerSearch__input,input[type="search"],input[name="q"]),
   ${HK} .collection__likesSection .collectionSection__filters .textfield__input {
     background-color: #000 !important; color: var(--hk-white) !important;
@@ -920,11 +818,9 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   }
   ${HK} .collection__likesSection .listDisplayToggle__options button.scl-on svg { color: var(--hk-white) !important; }
 
-  /* --- Songs. Titles white, artists grey, everything else dimmer. --- */
   ${HK} :is(.playableTile__artwork,.sound__artwork,.playbackSoundBadge__avatar),
   ${HK} :is(.playableTile__artwork,.sound__artwork,.playbackSoundBadge__avatar) :is(.image,.image > span,.playableTile__imageOverlay,img),
   ${HK} .soundList__item { border-radius: 0 !important; }
-  /* A cover that is still on its way: a dark patch instead of a bright one. */
   ${HK} :is(.playableTile__artwork,.sound__artwork) .sc-artwork { background-image: linear-gradient(135deg,#1c1c1b,#0d0d0c); }
   ${HK} .soundList__item:hover { background-color: transparent; }
   ${HK} :is(.playableTile__mainHeading,.playableTile__subHeading,.soundTitle__title,.soundTitle__username,
@@ -938,18 +834,13 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   ${HK} .soundList__item :is(.soundTitle__uploadTime,.soundTitle__uploadTime *,.releaseDateCompact,.sc-ministats) { color: var(--hk-dim); }
   ${HK} .sc-tag:not(:focus-visible) { background-color: transparent; padding-left: 0; padding-right: 0; color: var(--hk-dim); }
   ${HK} .sc-tag:hover { color: var(--hk-white); }
-  /* The first canvas holds the bars, white to come and orange once played.
-     This makes played bright and the rest faint. The other canvases (comment
-     pictures, the time) only lose their color. */
   ${HK} :is(.sound__waveform,.fullHero__waveform) canvas { filter: grayscale(1); }
   ${HK} :is(.sound__waveform,.fullHero__waveform) .waveform__scene > canvas:first-child { filter: grayscale(1) invert(.75) brightness(1.85); }
 
-  /* Bars are 2px wide and 3px apart: showing 1px of each leaves threads. */
   ${HK} :is(.sound__waveform,.fullHero__waveform) .waveform__scene > canvas:first-child {
     -webkit-mask: repeating-linear-gradient(90deg,#000 0 1px,transparent 1px 3px); mask: repeating-linear-gradient(90deg,#000 0 1px,transparent 1px 3px);
   }
 
-  /* The playing song: a faint vein under it. The ring and the waveform already say it. */
   ${HK}[data-scl~="highlight-playing"] .soundList__item.scl-playing {
     box-shadow: none; background: var(--hk-faint) left bottom / 100% 14px no-repeat;
   }
@@ -964,8 +855,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     background: var(--hk-strand) left bottom / 100% 10px no-repeat;
   }
 
-  /* --- Play buttons. Just the sign; a fine ring while the song plays. On cover
-     art they keep a black disc so they can be seen. --- */
   ${HK} :is(.sc-button-play,.sc-button-pause,.playControls .playControls__play) {
     --hk-ring: 0 0 0 1px;
     background-color: #000 !important; border-radius: 50% !important;
@@ -976,10 +865,8 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     outline: 0 !important; box-shadow: var(--hk-ring) var(--hk-grey) !important;
   }
   ${HK} :is(.sc-button-pause,.playControls .playControls__play.playing) { box-shadow: var(--hk-ring) var(--hk-white) !important; }
-  /* Song rows cut off whatever sticks out of them, so there the ring goes inside the button. */
   ${HK} :is(.sc-button-play,.sc-button-pause):not(.playControls *) { --hk-ring: inset 0 0 0 1px; }
 
-  /* --- Other buttons. Selected controls have an underline or a filled heart. --- */
   ${HK} :is(.sc-button-secondary,.sc-button-tertiary):not(:focus-visible) { box-shadow: none; }
   ${HK} .playControls :is(button,[role="button"]):not(.playControls__play,.playControl,.sc-button-play),
   ${HK} .soundActions .sc-button:not(.sc-button-play),
@@ -999,7 +886,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     fill: transparent; stroke: currentColor; stroke-width: 1.1;
   }
 
-  /* --- Player: no edge, only the line of the song --- */
   ${HK} .playControls, ${HK} .playControls :is(.playControls__inner,.playControls__bg,.playControls__wrapper) {
     background-color: #000 !important; border-top-color: transparent !important; box-shadow: none !important;
   }
@@ -1017,9 +903,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   ${HK} .playControls .sc-bottom-waveform-time { background: #000; color: var(--hk-white); border-radius: 0; }
   ${HK} .sc-wf-indicator { --sc-wf-disc: #000 !important; --sc-wf-accent: var(--hk-white) !important; }
 
-  /* Everything on one line and one rhythm: 16px between neighbors, 28px between
-     groups, and the first and last icons flush with the page's own edges.
-     Small icons all sit in 28px cells, so their marks line up as well. */
   ${HK} .playControls .playControls__prev { margin: 0 0 0 -4px !important; }
   ${HK} .playControls .playControls__play { margin: 0 12px !important; }
   ${HK} .playControls .playControls__next { margin: 0 18px 0 0 !important; }
@@ -1037,14 +920,12 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   ${HK} .playControls .playbackSoundBadge__titleContextContainer { margin-right: 22px !important; }
   ${HK} .playControls .playbackSoundBadge__actions { align-items: center; gap: 4px; }
 
-  /* --- Fast-scroll rail: a plain hairline, with a short mark for each month
-     and a longer one where each year starts. --- */
   ${HK} .scl-rail__track { width: 1px; border-radius: 0; background: #e1e1db38; }
   ${HK} .scl-rail__tick { background: #e1e1db8c; }
-  ${HK} .scl-rail__tick.is-year { visibility: hidden; } /* The mark on the year's label stands in for it. */
+  ${HK} .scl-rail__tick.is-year { visibility: hidden; }
   ${HK} .scl-rail__label { color: var(--hk-grey); }
   ${HK} .scl-rail__label:hover { color: var(--hk-white); }
-  ${HK} .scl-rail__label::after { /* On the label, so crowded years never lose theirs. */
+  ${HK} .scl-rail__label::after {
     content: ""; position: absolute; left: calc(100% + 6px); top: 50%; width: 11px; height: 1px;
     background: var(--hk-grey); pointer-events: none;
   }
@@ -1053,17 +934,11 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   ${HK} :is(.scl-rail__label,.scl-rail__month,.scl-bubble) { font-family: var(--hk-type); }
   ${HK} .scl-bubble__title { font-weight: 400; }
 
-  /* --- The other pages --- */
   ${HK} :is(.fullHero,.userInfoBar) { background: transparent !important; }
   ${HK} .searchTitle { background: #000 !important; }
 
-  /* --- Songs with a picture behind them. The picture sinks into black under
-     the title, the waveform and the buttons, so that these can stay as thin as
-     everywhere else. SoundCloud lifts this shade by itself while the song plays
-     and the mouse is elsewhere. --- */
   ${HK} .visualSound .visuals::after { background: ${SHADE('112px', '200px')} !important; }
   ${HK} .visualSound .visuals__container { -webkit-mask: linear-gradient(#000 calc(100% - 56px),transparent); mask: linear-gradient(#000 calc(100% - 56px),transparent); }
-  /* The buttons begin 12px higher than the picture ends: they are not solid here, so make room. */
   ${HK} .visualSound .visuals.playing.streamContext { height: 386px; }
   ${HK} .visualSound :is(.soundTitle__title,.soundTitle__username,.soundTitle__uploadTime) { background: transparent !important; }
   ${HK} .visualSound :is(.soundTitle__title,.soundTitle__username) { padding-left: 0 !important; }
@@ -1074,11 +949,9 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   ${HK} .image:not(.image__rounded):not(:has(> .image__rounded)),
   ${HK} .image > span:not(.image__rounded) { border-radius: 0 !important; }
   ${HK} [class*="sc-border-light"], ${HK} .l-footer { border-color: transparent !important; }
-  /* Songs and playlists: no colored panel, no boxes behind the title. */
   ${HK} .backgroundGradient { display: none !important; }
   ${HK} .fullHero :is(.soundTitle__title,.soundTitle__username) { padding-left: 0 !important; }
   ${HK} .genericTrackCount :is(.genericTrackCount__title,.genericTrackCount__subtitle,.genericTrackCount__duration) { text-transform: none !important; }
-  /* Artists: the banner keeps its colors, dimmed, and melts into the page. */
   ${HK} .profileHeaderBackground { background-color: transparent !important; }
   ${HK} .profileHeaderBackground__visual {
     background-color: transparent !important; filter: brightness(.62);
@@ -1093,12 +966,10 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     background: linear-gradient(currentColor,currentColor) center bottom 4px / 14px 1px no-repeat;
     border-bottom-color: transparent !important; color: var(--hk-white) !important;
   }
-  /* Search: mark the selected result type. */
   ${HK} .searchOptions__navigationItem { background-color: transparent !important; }
   ${HK} .searchOptions__navigationItem :is(a,a *) { color: var(--hk-grey) !important; }
   ${HK} .searchOptions__navigationItem:is(:hover,.active) :is(a,a *) { color: var(--hk-white) !important; }
   ${HK} .searchOptions__navigationItem.active { box-shadow: inset 1px 0 var(--hk-grey); }
-  /* Side columns, comments, and the filter boxes on the other library pages. */
   ${HK} :is(.sidebarHeader,.sidebarHeader__title,.sidebarHeader__title *) { text-transform: none !important; font-size: 13px !important; font-weight: 400 !important; }
   ${HK} .commentForm__submitButton, ${HK} .listenLogin { background-color: transparent !important; }
   ${HK} :is(.commentForm__input,.commentForm__inputFieldWrapper input) {
@@ -1109,7 +980,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     border-radius: 0 !important; font-weight: 400 !important;
   }
 
-  /* --- Things that float over the page keep one hairline --- */
   ${HK} :is(.scl-bubble,.playControls .queue,.dropdownMenu,.modal__modal,.gritter-item-wrapper,.dialog:not(.dialog-tooltip)) {
     color: var(--hk-white); background-color: #000 !important; border-radius: 0 !important;
     border-color: transparent; box-shadow: 0 0 0 1px var(--hk-edge);
@@ -1119,7 +989,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   ${HK} .headerMenu .headerMenu__link { color: var(--hk-grey); }
   ${HK} .headerMenu .headerMenu__link:is(:hover,:focus) { color: #fff; }
   ${HK} .headerMenu .headerMenu__link:focus-visible { box-shadow: inset 1px 0 var(--hk-white); }
-  /* The settings and their model: the same black page, the same threads. */
   ${HK} .scl-studio {
     --sclm-ink: #d6d6d2; --sclm-bg: #000; --sclm-dim: var(--hk-grey); --sclm-text: #d6d6d28a; --sclm-quiet: #d6d6d233; --sclm-unlit: #5d5e5a; --sclm-edge: var(--hk-edge);
     color-scheme: dark; font-family: var(--hk-type);
@@ -1142,16 +1011,10 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   ${HK} .sclm-hero { background: none; padding-inline: 0; } ${HK} .sclm-columns { padding-inline: 0; }
 }
 `;
-  // SoundCloud's rebuilt pages (the new song page, for one) are a separate site
-  // shown in a frame, with their own names for everything. They read their
-  // colors from --mui-palette-*, so the skin is mostly a set of values. The
-  // attribute is set by dressFrames(), and the dark class is that site's own.
   const FK = 'html[data-scl-hk].mui-theme-dark';
   const HERO = `${FK} main section:has(h1)`;
   const palette = values => Object.entries(values).map(([name, value]) => `--mui-palette-${name}: ${value};`).join(' ');
   const FRAME_STYLES = `
-  /* The veins take the place of these bars a moment later: until then nothing is
-     shown, rather than the bars first. Without the Waveform script they appear. */
   ${FK}:not([data-scl-veins]) [role="slider"]:has(> svg clipPath) > :is(svg,[role="presentation"]) { opacity: 0; animation: scl-bars-after-all 200ms 5s forwards; }
   @keyframes scl-bars-after-all { to { opacity: 1; } }
 @media (forced-colors: none) {
@@ -1180,52 +1043,40 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   ${FK}::selection { background: var(--hk-white); color: #000; }
   ${FK} :is(a,a:hover,a:focus,a *) { text-decoration: none !important; }
   ${FK} .MuiTypography-root a.MuiLink-root:hover { color: var(--hk-white) !important; }
-  /* One weight, and no shouting. */
   ${FK} body :is(h1,h2,h3,h4,.MuiTypography-root,.MuiButton-root,.MuiChip-root,.MuiTab-root) { font-weight: 400 !important; text-transform: none !important; }
-  /* Square corners, except on people. */
   ${FK} body :is(.MuiBox-root,.MuiCard-root,.MuiPaper-root,.MuiSkeleton-rounded):not(:has(img[style*="border-radius: 100px"])) { border-radius: 0 !important; }
   ${FK} .MuiButton-root:not(${HERO.slice(FK.length + 1)} .MuiButton-root) { border-radius: 2px !important; }
   ${FK} .MuiChip-filled { background: transparent !important; }
   ${FK} .MuiChip-filled .MuiChip-label { padding: 0 !important; }
   ${FK} .MuiChip-clickable:hover *, ${FK} .MuiChip-filled:hover .MuiTypography-root { color: var(--hk-white) !important; }
-  /* Quiet words and icons turn white when pointed at. */
   ${FK} main :is(.MuiButton-text,.MuiIconButton-root):not(:disabled) { color: var(--hk-grey); transition: color 120ms ease; }
   ${FK} main :is(.MuiButton-text,.MuiIconButton-root):not(:disabled):is(:hover,:focus-visible) { color: var(--hk-white); background: transparent !important; }
   ${FK} :is(main,section,div)[tabindex="-1"]:focus-visible { outline: none; }
   ${FK} :is(button,a,input,[tabindex]:not([tabindex="-1"])):focus-visible { outline: 1px solid var(--hk-white); outline-offset: 2px; }
 
-  /* The header: no colored card. */
   ${HERO} { background: #000 !important; border-radius: 0 !important; }
-  /* A picture behind it sinks into black where there is something to read (as in the lists). */
   ${HERO} > [role="presentation"] + .MuiBox-root:not([role]) { background: ${SHADE('68%', '94%')} !important; }
   ${HERO} > [role="presentation"] { -webkit-mask: linear-gradient(#000 calc(100% - 72px),transparent); mask: linear-gradient(#000 calc(100% - 72px),transparent); }
   ${HERO} .MuiIconButton-root, ${HERO} .MuiButton-outlined {
     border-color: transparent !important; background: transparent !important; box-shadow: none !important; color: var(--hk-grey) !important; transition: color 120ms ease !important;
   }
-  /* The site draws its rings and field borders as outlines; the ones for keyboard focus stay. */
   ${HERO} :is(.MuiIconButton-root,.MuiButton-outlined):not(:focus-visible) { outline: none !important; }
   ${HERO} :is(.MuiIconButton-root,.MuiButton-outlined):is(:hover,:focus-visible),
   ${HERO} :is(.MuiIconButton-contained,.MuiButton-contained,[aria-pressed="true"]) { color: var(--hk-white) !important; }
-  /* Play keeps its ring: the one circle on the page, like the player's own. */
   ${HERO} :is(.MuiButton-root:has(+ * h1),:has(+ * h1) .MuiButton-root) { box-shadow: inset 0 0 0 1px var(--hk-white) !important; border: 0 !important; background: transparent !important; color: var(--hk-white) !important; }
-  /* People on the waveform stay in the background until you point at them. */
   ${HERO} li img { filter: grayscale(1); opacity: .6 !important; transition: filter 150ms ease, opacity 150ms ease; }
   ${HERO} li:is(:hover,[aria-labelledby]) img { filter: none; opacity: 1 !important; }
-  /* Boxes without a box: their contents line up with the column. */
   ${FK} main .MuiStack-root:has(> .MuiDivider-root):not(${HERO.slice(FK.length + 1)} *) { padding-inline: 0 !important; padding-top: 0 !important; }
-  /* Writing a comment: a line to write on. */
   ${FK} .MuiInputBase-root { background: transparent !important; border-radius: 0 !important; outline: none !important; box-shadow: inset 0 -1px rgba(226,228,222,.22) !important; transition: box-shadow 150ms ease !important; }
   ${FK} .MuiInputBase-root :is(input,textarea) { outline: none !important; }
   ${FK} .MuiInputBase-root:is(:hover,:focus-within) { box-shadow: inset 0 -1px var(--hk-white) !important; }
   ${FK} .MuiOutlinedInput-notchedOutline { border: 0 !important; outline: none !important; }
   ${FK} .MuiInputBase-input::placeholder { color: var(--hk-grey); opacity: 1; }
-  /* Things that float over the page keep one hairline. */
   ${FK} :is(.MuiPopover-paper,.MuiMenu-paper,.MuiDialog-paper,.MuiAutocomplete-paper,.MuiTooltip-tooltip) {
     background: #000 !important; color: var(--hk-white); border: 0 !important; border-radius: 0 !important; box-shadow: 0 0 0 1px var(--hk-edge) !important;
   }
 }`;
 
-  // What the settings leave out of the song page, with the skin or without it.
   const SONG = 'main section:has(h1)';
   const songOnly = word => `html[data-scl-song~="${word}"]`;
   const SONG_STYLES = `
@@ -1238,8 +1089,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     return [...OPTIONS.filter(option => option.song && !settings[option.key]).map(option => option.song),
       ...(settings.hideWaveformComments ? ['no-faces'] : []), ...(settings.artRound != null ? ['round'] : [])].join(' ');
   }
-  // The two columns under the header have no names of their own: they are the
-  // first two things after it that stand side by side.
   function nameSongParts(inside) {
     if (!/no-(comments|side)/.test(inside.documentElement.getAttribute('data-scl-song')) || inside.querySelector('[data-scl-part]')) return;
     const pair = (element, depth) => {
@@ -1260,8 +1109,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     }
   }
 
-  // Every frame of that kind on the page, with its document. Anything from
-  // another site cannot be opened, and is skipped.
   const framesOnPage = document.getElementsByTagName('iframe');
   function newPages() {
     const pages = [];
@@ -1269,11 +1116,11 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       try {
         const inside = frame.contentDocument;
         if (inside?.documentElement && inside.head && /^\/n(\/|$)/.test(inside.location.pathname)) pages.push(inside);
-      } catch { /* Another site's frame. */ }
+      } catch { }
     }
     return pages;
   }
-  const dressed = new WeakMap(); // Document -> its style sheet, and how often it had to be put back.
+  const dressed = new WeakMap();
   function dressFrames() {
     if (!framesOnPage.length) return;
     const root = document.documentElement, on = root.matches(HK), words = songWords();
@@ -1290,8 +1137,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       nameSongParts(inside);
     }
   }
-  // SoundCloud keeps one frame for the whole visit, so there is no end to how
-  // often this may be needed; only a tug-of-war with the page is held back.
   function mayReturn(outfit) {
     const now = performance.now();
     if (now - outfit.since > 2000) { outfit.since = now; outfit.returns = 0; }
@@ -1305,7 +1150,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       outfit = { sheet: null, returns: 0, since: 0 };
       dressed.set(inside, outfit);
       try {
-        // Kept out of the page's own tree, which the site builds and checks itself.
         outfit.sheet = new inside.defaultView.CSSStyleSheet();
         outfit.sheet.replaceSync(FRAME_STYLES + SONG_STYLES);
         inside.adoptedStyleSheets = [...inside.adoptedStyleSheets, outfit.sheet];
@@ -1315,13 +1159,10 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
         sheet.textContent = FRAME_STYLES + SONG_STYLES;
         inside.head.append(sheet);
       }
-      // Going from page to page in there, the site wipes its root element clean,
-      // our attribute included. Put it back before anything is drawn.
       const root = new MutationObserver(dressFrames);
       const watchRoot = () => { root.disconnect(); if (inside.documentElement) root.observe(inside.documentElement, { attributes: true, attributeFilter: ['class', 'data-scl-hk', 'data-scl-song'] }); };
       new MutationObserver(() => { watchRoot(); dressFrames(); }).observe(inside, { childList: true });
       watchRoot();
-      // The columns come in later than the page, and again with every song.
       let naming = 0;
       new MutationObserver(records => {
         if (naming || !/no-(comments|side)/.test(inside.documentElement?.getAttribute('data-scl-song'))) return;
@@ -1332,8 +1173,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       inside.adoptedStyleSheets = [...inside.adoptedStyleSheets, outfit.sheet];
     }
   }
-  // Load events cover navigation. A few bounded retries also catch a
-  // delayed head or a replaced stylesheet without polling an empty page.
   let frameTimer = 0;
   function watchFrames() {
     clearTimeout(frameTimer);
@@ -1355,10 +1194,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     (document.head || document.documentElement).append(style);
   });
 
-  // ===========================================================================
-  // Page details
-  // ===========================================================================
-
   const bridge = () => window.scLikesLongLists?.version >= 1 ? window.scLikesLongLists : null;
   let headerNode, playerNode;
   const header = () => headerNode?.isConnected ? headerNode : (headerNode = document.querySelector('header.header'));
@@ -1368,7 +1203,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     const element = header();
     return element ? Math.max(0, element.getBoundingClientRect().bottom) : 0;
   }
-  // Theme colors and the header's size, written as CSS variables.
   let tokensAt = 0;
   function updateTokens(force) {
     if (!force && Date.now() - tokensAt < 2000) return;
@@ -1377,14 +1211,12 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     let background = getComputedStyle(document.body).backgroundColor;
     if (!background || /rgba\(0, 0, 0, 0\)|transparent/.test(background)) background = getComputedStyle(document.documentElement).backgroundColor;
     if (!background || /rgba\(0, 0, 0, 0\)|transparent/.test(background)) background = document.body.classList.contains('theme-dark') ? '#121212' : '#fff';
-    // Read the theme and geometry before changing any inherited properties.
     const ink = getComputedStyle(document.body).color;
     const height = Math.round(headerBottom());
     const z = parseInt(getComputedStyle(header() || document.body).zIndex, 10);
     const set = (name, value) => {
       if (root.getPropertyValue(name) !== value) root.setProperty(name, value);
     };
-    // Sample the native background, which the skin never overwrites.
     const rgb = background.match(/[0-9.]+/g)?.slice(0, 3).map(Number);
     const night = document.body.classList.contains('theme-dark') ||
       (rgb?.length === 3 && (rgb[0] * .213 + rgb[1] * .715 + rgb[2] * .072) < 125);
@@ -1400,15 +1232,7 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     requestAnimationFrame(step);
   });
 
-  // ===========================================================================
-  // The list bar
-  // ===========================================================================
-
-  // SoundCloud's own filter and grid/list buttons, tidied into one bar that
-  // stays under the header. Where you are and the song that is playing are
-  // shown on the fast-scroll rail; this script's settings are in the profile
-  // menu ("Page layout").
-  let bar = null; // { top, section }
+  let bar = null;
   function mountBar() {
     if (!settings.listBar) { unmountBar(); return; }
     const top = document.querySelector('.collection__likesSection .collectionSection__top');
@@ -1423,7 +1247,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     bar.top.classList.remove('scl-stuck');
     bar = null;
   }
-  // The hairline once the bar is pinned, and which view button is on.
   function updateBar(scrolling = false, headerY, barY) {
     if (!bar?.top.isConnected) return;
     const pinned = window.scrollY > 0 && (barY ?? bar.top.getBoundingClientRect().top) <= (headerY ?? headerBottom()) + 1;
@@ -1437,8 +1260,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       toggle.setAttribute('aria-pressed', String(on));
     }
   }
-  // Keep this tab's preference across reloads and grid/list changes.
-  // Only the companion can sort items outside the rendered window.
   const SORT_STORE = 'sc-layout-likes-sort-v1';
   const sortFields = new Map([
     ['liked',    ['Date liked',    'Newest first',  'Oldest first']],
@@ -1453,7 +1274,7 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   try {
     const saved = JSON.parse(sessionStorage.getItem(SORT_STORE));
     if (sortFields.has(saved?.key) && typeof saved.descending === 'boolean') sortChoice = saved;
-  } catch { /* Storage can be disabled. */ }
+  } catch { }
   let sortUI = null;
   function paintSort() {
     const { key, descending } = sortChoice;
@@ -1472,9 +1293,8 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     const where = container();
     if (!where || !bridge()?.setLikesSort?.(where, key, descending)) { paintSort(); return; }
     sortChoice = { key, descending };
-    try { sessionStorage.setItem(SORT_STORE, JSON.stringify(sortChoice)); } catch { /* Keep it in memory. */ }
+    try { sessionStorage.setItem(SORT_STORE, JSON.stringify(sortChoice)); } catch { }
     paintSort();
-    // Old positions and previews describe a different order.
     stopRestore();
     cancelDrag();
     hideBubble();
@@ -1525,15 +1345,12 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     if (sortUI.button.disabled !== disabled) sortUI.button.disabled = disabled;
   }
 
-  let section = null; // The Likes section on the page, if any.
+  let section = null;
   const container = () => (section?.isConnected ? section.querySelector('.collectionSection__list') : null);
-  // Where songs should line up when the bar is pinned under the header.
   function edge() {
     return headerBottom() + (bar?.top.isConnected ? bar.top.offsetHeight : 0) + 8;
   }
 
-  // Position in the list, from the Likes script when it is drawing a window,
-  // otherwise from the songs on the page.
   function listInfo(where = container(), line = edge()) {
     if (!where) return null;
     const info = bridge()?.listInfo(where, line);
@@ -1551,15 +1368,12 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     }
     return low;
   }
-  // The companion reports the first visible index in the full collection.
-  // Match its cutoff to recover the start of the rendered window.
   function drawnSong(list, info, index) {
     const rows = list.children;
     if (!rows.length) return null;
     const start = info.windowed ? info.first - firstDrawnAt(rows, edge()) : 0;
     return rows[index - start] || null;
   }
-  // The row (or tile) of the song that is playing, in the lists on the page.
   let playingMarked = null;
   function markPlaying() {
     let target = null;
@@ -1586,25 +1400,19 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     playingMarked = target;
   }
 
-  // Clicking a waveform plays, and never pauses. SoundCloud is given a moment
-  // to react first; the script only steps in when nothing is playing there,
-  // and only ever presses a button that shows "play".
   const pathOfLink = link => link?.getAttribute('href')?.split('?')[0] || null;
   const playingPath = () => pathOfLink(trackLink());
   const playButton = () => document.querySelector('.playControls .playControls__play, .playControls .playControl');
-  // A button that would pause if pressed (it shows "pause": its music is playing).
   const showsPause = button => Boolean(button && (button.matches('.sc-button-pause, .playing, .m-playing, [data-state="playing"]')
     || /pause/i.test(button.getAttribute('aria-label') || button.getAttribute('title') || '')));
   const isPlaying = () => showsPause(playButton());
-  let replaying = false; // A click this script repeats, to jump to the clicked spot.
+  let replaying = false;
   document.addEventListener('click', event => {
     if (!settings.waveformPlays || replaying || event.button !== 0 || !(event.target instanceof Element)) return;
-    // The player's waveform: SoundCloud jumps there; resume if paused.
     if (event.target.closest('.playControls__timeline')) {
       setTimeout(() => { if (!isPlaying()) playButton()?.click(); }, 250);
       return;
     }
-    // A song's waveform in a list.
     const wave = event.target.closest('.soundList__item .sound__waveform');
     if (!wave) return;
     const row = wave.closest('.soundList__item');
@@ -1615,12 +1423,10 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     const height = (event.clientY - box.top) / (box.height || 1);
     setTimeout(() => {
       const play = row.isConnected ? row.querySelector('.sc-button-play') : null;
-      // This row is playing (e.g. a playlist you are listening to): SoundCloud jumps, nothing to press.
       if (showsPause(play)) return;
-      if (playingPath() === path) { if (!isPlaying()) playButton()?.click(); return; } // Already this song: just play.
+      if (playingPath() === path) { if (!isPlaying()) playButton()?.click(); return; }
       if (!play) return;
       play.click();
-      // Once it is the song playing, click the same spot again so SoundCloud jumps there.
       const started = performance.now();
       const jump = () => {
         if (playingPath() !== path) { if (performance.now() - started < 4000) setTimeout(jump, 100); return; }
@@ -1640,17 +1446,12 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     }, 250);
   });
 
-  // Bar and rail together, from one look at the list.
   function refresh(scrolling = false) {
-    // A scroll moves the thumb and sticky bar. Filter, view and song changes
-    // are handled by the input and list observers and the fallback check.
     if (!scrolling) {
       syncFilter();
       markPlaying();
     }
     if (!bar && !rail) return;
-    // Snapshot the geometry before writing any styles. Do not reuse it
-    // across frames, since the sticky bar and virtual rows can move.
     const headerY = headerBottom();
     const barY = bar?.top.isConnected && window.scrollY > 0 ? bar.top.getBoundingClientRect().top : undefined;
     if (rail) {
@@ -1670,7 +1471,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   }, { passive: true });
   setInterval(() => {
     if (document.hidden) return;
-    // A late-starting companion may attach after SoundCloud built the bar.
     if (section?.isConnected) syncSort();
     if (!bar && !rail) { markPlaying(); return; }
     updateTokens(false);
@@ -1678,8 +1478,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     refresh();
   }, 1000);
 
-  // The part of the screen songs are seen in: below the header and the
-  // pinned filter bar, above the bottom player.
   function seenArea() {
     const top = headerBottom() + (bar?.top.isConnected ? bar.top.offsetHeight : 0);
     const player = playerRoot();
@@ -1687,9 +1485,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     const bottom = playerTop > top + 100 && playerTop <= innerHeight ? playerTop : innerHeight;
     return { top, bottom, middle: (top + bottom) / 2 };
   }
-  // Scroll to a song (0-based); resolves with its element once drawn. With
-  // `center`, the song is put in the middle of what you can see (used for
-  // the song that is playing); otherwise it lines up under the filter bar.
   async function goTo(index, flash, { center = false, line = null, middle = null } = {}) {
     const where = container();
     if (!where) return null;
@@ -1700,7 +1495,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     if (center) middle ??= seenArea().middle;
     center = middle != null;
     if (center) {
-      // A first guess from the songs already drawn, corrected once the song itself is.
       const sample = where.querySelector('.lazyLoadingList__list')?.firstElementChild;
       at = middle - (sample?.getBoundingClientRect().height || 150) / 2;
     }
@@ -1719,21 +1513,19 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     }
     if (element && flash) {
       element.classList.remove('scl-found');
-      void element.offsetWidth; // Restart the highlight if it is still showing.
+      void element.offsetWidth;
       element.classList.add('scl-found');
       setTimeout(() => element.classList.remove('scl-found'), 1500);
     }
     refresh();
     return element;
   }
-  // Where the song that is playing sits in the list (-1 if it is not in it).
   function playingIndex() {
     const href = trackLink()?.getAttribute('href');
     const where = container();
     if (!href || !where) return { href: null, index: -1 };
     let index = bridge()?.indexOf(where, href) ?? -1;
     if (index < 0 && !bridge()) {
-      // Without the Likes script: look among the songs on the page.
       const path = href.split('?')[0];
       const items = [...(where.querySelector('.lazyLoadingList__list')?.children || [])];
       index = items.findIndex(item => item.querySelector(`a[href="${CSS.escape(path)}"], a[href^="${CSS.escape(path)}?"]`));
@@ -1741,9 +1533,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     return { href, index };
   }
 
-  // Switching between grid and list keeps you where you are: the song that is
-  // playing if you can see it, otherwise the first song on screen, stays at
-  // its height in the new view.
   function switchTarget() {
     const where = container(), list = listElement();
     if (!where || !list) return null;
@@ -1754,7 +1543,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       const path = playingPath(), escaped = CSS.escape(path);
       const box = list.querySelector(`a[href="${escaped}"], a[href^="${escaped}?"]`)?.closest('.lazyLoadingList__list > *')?.getBoundingClientRect();
       const center = box ? box.top + box.height / 2 : NaN;
-      // Kept far enough from the edges to be seen whole in either view.
       const margin = Math.min(150, (area.bottom - area.top) / 2);
       if (center > area.top && center < area.bottom) seen = { index, middle: Math.max(area.top + margin, Math.min(area.bottom - margin, center)) };
     }
@@ -1770,8 +1558,7 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     if (!event.target?.closest?.('.listDisplayToggle')) return;
     const oldList = listElement();
     let target = null;
-    // The Likes script starts the new list at that song. The steps below make sure of it.
-    try { target = switchTarget(); } catch { /* The page is left as it is. */ }
+    try { target = switchTarget(); } catch { }
     if (!target) return;
     const started = performance.now();
     const stop = new AbortController();
@@ -1780,13 +1567,10 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     const step = async () => {
       if (stop.signal.aborted) return;
       const list = listElement();
-      // Wait for the new list. If SoundCloud keeps the same one, there is nothing to do.
       if (!list?.children.length || list === oldList) { requestAnimationFrame(step); return; }
       await frames(2);
       if (stop.signal.aborted) return;
       await goTo(target.index, false, target);
-      // Once more, in case the page moved again while the list settled (no
-      // movement if it is already in place).
       setTimeout(() => {
         if (!stop.signal.aborted) void goTo(target.index, false, target);
         stop.abort();
@@ -1795,18 +1579,9 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     setTimeout(step, 50);
   }, true);
 
-  // ===========================================================================
-  // Fast-scroll rail
-  // ===========================================================================
-
-  // A rail at the right edge of the screen that stands for the whole list.
-  // Drag it, or click anywhere on it, to fly through the list; a preview shows
-  // the song you would land on and when you liked it, and markers show where
-  // each year (or month) of likes starts. The thumb has a fixed size: one sized
-  // to the share of 2,000+ songs on screen would be too small to grab.
   const THUMB = 28;
   const SNAP_PX = 6;
-  const DRAG_SCROLL_MS = 100;    // While dragging, scroll at most this often (SoundCloud builds songs at each stop).
+  const DRAG_SCROLL_MS = 100;
   let rail = null;
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
   const listElement = () => container()?.querySelector('.lazyLoadingList__list') || null;
@@ -1826,7 +1601,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     const part = name => Object.assign(document.createElement('div'), { className: `scl-rail__${name}` });
     const marks = part('marks');
     const thumb = part('thumb');
-    // The song that is playing, if it is in this list: click to go there (or press N on the rail).
     const now = part('now');
     now.classList.add('is-hidden');
     now.setAttribute('aria-hidden', 'true');
@@ -1863,7 +1637,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       rail.startY = event.clientY;
       rail.moved = false;
       element.classList.add('is-dragging');
-      // A press on the track goes to the previewed song at once; letting go does not move the page again.
       if (rail.grab == null) {
         const { f, index } = dragTarget(event.clientY);
         setThumb(f);
@@ -1911,7 +1684,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       rail.dragging = false;
       clearTimeout(rail.trailing);
       element.classList.remove('is-dragging');
-      // Line up exactly on the song the preview showed.
       if (rail.grab != null && !rail.moved) { hideBubble(); return; }
       void land(rail.moved ? dragTarget(event.clientY).index : rail.pressed);
     };
@@ -1932,7 +1704,7 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       else if (event.key === 'End') target = info.total - 1;
       if (target == null) return;
       event.preventDefault();
-      event.stopPropagation(); // Not SoundCloud's own shortcuts.
+      event.stopPropagation();
       target = clamp(target, 0, info.total - 1);
       const center = event.key === 'n' || event.key === 'N';
       void goTo(target, false, { center }).then(() => { if (rail && document.activeElement === rail.element) showBubble(target, thumbCenter()); });
@@ -1957,7 +1729,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     rail.bubble.remove();
     rail = null;
   }
-  // Between the list bar and the bottom player.
   function layoutRail() {
     if (!rail) return;
     const area = seenArea();
@@ -1969,8 +1740,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     rail.element.style.top = `${top}px`;
     rail.element.style.bottom = `${bottom}px`;
   }
-  // How the rail maps to the list. The list's own height covers every song
-  // (a windowed list keeps space for the songs that are not drawn).
   function scrollModel(line = edge(), where = container()) {
     const list = where?.querySelector('.lazyLoadingList__list');
     if (!list) return null;
@@ -1982,8 +1751,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   }
   const span = () => Math.max(1, rail.height - THUMB);
   const thumbCenter = () => rail.top + THUMB / 2 + (rail.fraction || 0) * span();
-  // Only the thumb follows scroll distance. Dates, previews and the playing
-  // song all use the same absolute, reversible mapping from index to rail.
   const yAt = index => THUMB / 2 + index / Math.max(1, rail.total - 1) * span();
   const indexAt = fraction => Math.round(fraction * (rail.total - 1));
   function fractionAt(clientY) {
@@ -1993,8 +1760,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     return y / span();
   }
   function dragTarget(clientY) {
-    // Grabbing the thumb preserves the pointer offset and follows scroll
-    // distance. A press on the track goes directly to the previewed song.
     const f = fractionAt(clientY - (rail.grab ?? 0));
     const model = rail.grab != null && f < 1 ? scrollModel() : null;
     const index = model ? Math.floor(f * model.range / model.height * rail.total) : indexAt(f);
@@ -2025,7 +1790,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     hideBubble();
     await goTo(index, true);
   }
-  // Use the local calendar, just like the companion's likedMonths() index.
   const monthFormatter = new Intl.DateTimeFormat(undefined, { month: 'short' });
   const monthNames = Array.from({ length: 12 }, (_, i) => monthFormatter.format(new Date(2000, i, 1)));
   const likedMonth = time => Number.isFinite(time) ? monthNames[new Date(time).getMonth()] || '' : '';
@@ -2047,7 +1811,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
   function showBubble(index, y) {
     if (!rail || rail.element.hidden || index < 0 || index >= rail.total) return;
     const item = bridge()?.itemAt(container(), index);
-    // Standalone Layout can still preview a rendered row without a like date.
     const row = item ? null : rail.list?.children[index];
     const title = item?.title || row?.querySelector('.soundTitle__title, .playableTile__mainHeading')?.textContent.trim() || '';
     const artist = item?.artist || row?.querySelector('.soundTitle__username, .playableTile__username')?.textContent.trim() || '';
@@ -2068,7 +1831,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     rail?.element.classList.remove('is-previewing');
     rail?.bubble.classList.remove('is-visible');
   }
-  // Brighten the rail briefly while scrolling.
   function railActive() {
     if (!rail || rail.element.hidden) return;
     if (!rail.dragging && rail.element.classList.contains('is-previewing')) hideBubble();
@@ -2076,9 +1838,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     clearTimeout(rail.activeTimer);
     rail.activeTimer = setTimeout(() => rail?.element.classList.remove('is-active'), 1200);
   }
-  // Marks the page while the rail is on screen (the scrollbar setting keys off
-  // it). Hiding or showing the scrollbar changes the page's width, so long
-  // lists are measured again afterwards (grid columns may change).
   function markRail(showing) {
     const root = document.documentElement;
     if (root.hasAttribute('data-scl-rail') === showing) return;
@@ -2109,8 +1868,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       rail.now.classList.add('is-hidden');
       return;
     }
-    // A non-chronological list has no meaningful boundaries between years.
-    // The hover preview still shows each individual song's liked month.
     const byLiked = !info.orderRevision || sortChoice.key === 'liked';
     const mode = !byLiked ? 'minimal' : model.screens > 15 ? 'timeline' : model.screens > 4 ? 'ticks' : 'minimal';
     const months = mode === 'minimal' ? null : bridge()?.likedMonths(where) ?? null;
@@ -2141,8 +1898,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     placeNowMarker();
   }
 
-  // A fixed bookmark on the list. Only loss of the song or the filter can
-  // remove it. The thumb moves independently, even at exactly the same height.
   function placeNowMarker() {
     const path = playingPath();
     const key = `${path}|${rail.total}`;
@@ -2170,8 +1925,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     rail.monthY = null;
     if (!months || months.length !== total) return;
     const fragment = document.createDocumentFragment();
-    // Click to jump to the topmost song in a year. Keep the year label
-    // at the lower edge of its group, in either direction.
     const firstByYear = new Map();
     if (mode === 'timeline') {
       for (let index = 0; index < total; index++) {
@@ -2180,8 +1933,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
         if (!firstByYear.has(year)) firstByYear.set(year, index);
       }
     }
-    // Work upward from the bottom so the oldest label keeps its place
-    // even when several year boundaries are close together.
     let previousMonth = -1, lastTick = Infinity, lastLabel = Infinity;
     for (let index = total - 1; index >= 0; index--) {
       const month = months[index];
@@ -2202,8 +1953,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
         rail.yearLabels.push({ label, top: y });
         lastLabel = y;
       }
-      // Thin dense runs of months. A year label is still a click target
-      // even if a nearby month already has a tick.
       if (lastTick - y < 6) continue;
       const tick = document.createElement('div');
       tick.className = 'scl-rail__tick';
@@ -2215,8 +1964,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     rail.marks.append(fragment);
   }
 
-  // Remember the unfiltered position across searches, including zero results
-  // (SoundCloud can temporarily remove the entire list in that case).
   const FILTER = '.collectionSection__filters input, .collectionSection__top input.textfield__input';
   let filterQuery = '', savedPlace = null, restoreTimer = 0, filterTimer = 0;
   function capturePlace() {
@@ -2238,7 +1985,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
         filterQuery || performance.now() > deadline) { stopRestore(); return; }
     const info = listInfo();
     const list = listElement();
-    // Wait for the full collection and its virtual padding to come back.
     if (list && info && info.total >= place.total && list.getBoundingClientRect().height > 0) {
       const row = drawnSong(list, info, place.index);
       const y = row && place.top != null && place.y > 0
@@ -2268,8 +2014,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       hideBubble();
       rail.nowKey = rail.marksKey = '';
     }
-    // The app debounces input. A new filter can also have the same number
-    // of matches as the last one, even when the song playing has disappeared.
     clearTimeout(filterTimer);
     filterTimer = setTimeout(() => {
       if (rail) rail.nowKey = rail.marksKey = '';
@@ -2285,12 +2029,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     addEventListener(type, () => { if (restoreTimer) stopRestore(); }, { capture: true, passive: true });
   }
 
-  // ===========================================================================
-  // Settings: a small model of the page
-  // ===========================================================================
-
-  // Each part of the model has a few controls in the panel beside it. A part with
-  // a `line` is a single control under that name; the others get a heading.
   const toggle = (key, label, on = true) => ({ kind: 'toggle', key, label, on });
   const slide = (key, label) => ({ kind: 'slide', key, label });
   const pick = (label, choices) => ({ kind: 'pick', label, choices });
@@ -2347,7 +2085,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     return holder;
   };
 
-  // A made-up waveform: threads under a curve with the skin, plain bars without.
   let waveCount = 0;
   function modelWave(seed, played, threads, tall = 1) {
     const random = at => { const value = Math.sin(at * 127.1 + seed * 311.7) * 43758.5453; return value - Math.floor(value); };
@@ -2378,7 +2115,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     return `<svg viewBox="0 0 800 100" preserveAspectRatio="none" aria-hidden="true">${stops}${art}</svg>`;
   }
 
-  // The size a value has until it is changed.
   function usual(key) {
     if (key === 'artSize') return settings.compact ? 88 : 160;
     if (key === 'waveHeight') return settings.compact ? 40 : 60;
@@ -2402,7 +2138,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     if (studio) { closePanel(); return; }
     updateTokens(true);
     const part = (name, className, ...children) => node('div', `${className} sclm-part`, { 'data-part': name }, ...children);
-    // Something that can be switched off: it stays as a faint outline, to be switched on again.
     const shown = (test, element) => { shows.push([element, test]); return element; };
     const shows = [];
     const bar = (width, className = '') => { const line = node('i', `sclm-bar ${className}`); line.style.width = `${width}px`; return line; };
@@ -2419,7 +2154,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
         node('div', 'sclm-row__head', {}, node('span', 'sclm-play', {}, glyph(playing ? 'pause' : 'play')),
           part('title', 'sclm-title', bar(70 + index * 14, 'sclm-bar--dim'), bar(titleWidth, 'sclm-bar--title'))),
         part('wave', 'sclm-wave', wave(seed, playing ? 0.42 : 0, 1), faces([[12, 31, 58, 77], [22, 49], [8, 66, 71]][index % 3])),
-        // Switched off, only the first song shows where the box would be.
         shown(() => !settings.hideCommentBox, part('field', `sclm-field${index ? ' sclm-field--more' : ''}`, node('i', 'sclm-dot'), bar(96, 'sclm-bar--dim'))),
         node('div', 'sclm-row__foot', {}, node('span', 'sclm-chip', {}, glyph('heart')), node('span', 'sclm-chip', {}, glyph('more')),
           part('actions', 'sclm-actions', ...['repost', 'share', 'link'].map(name => node('span', 'sclm-chip', {}, glyph(name)))))));
@@ -2469,8 +2203,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     const views = Object.fromEntries([['list', 'List'], ['grid', 'Grid'], ['song', 'Song page'], ['wave', 'Waveforms']]
       .map(([name, label]) => [name, button('scl-studio__view', '', () => show(name), label)]));
 
-    // The section for the waveforms: all of them, drawn for real. The panel has
-    // the sliders of the one that was clicked.
     let tuned = 'big';
     const previews = Object.fromEntries([['big', ['page', 'row']], ['bar', ['bar']]].map(([kind, places]) => {
       const canvases = places.map(place => node('div', `scl-wave__art scl-wave__art--${place}`, { 'data-scl-wave-preview': kind, 'data-at': 0.46 }));
@@ -2492,8 +2224,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     const missing = node('p', 'scl-wave__missing', {}, 'Needs SoundCloud Bottom Player Waveform 1.50 or newer.');
     missing.hidden = true;
     const wavePage = node('div', 'scl-wave', {}, previews.big.frame, previews.bar.frame, missing);
-    // The Waveform script draws them, once a frame at most. While a slider moves,
-    // only the first one follows; the other one is drawn as soon as there is time.
     const previewPointer = new Map(), dirtyPreviews = new Set();
     let drawing = 0, drawingRest = 0, resting = 0;
     function drawOne(canvas, words, at) {
@@ -2526,7 +2256,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
         }
         previewPointer.clear();
         dirtyPreviews.clear();
-        // Dense ones take a while to draw: leave the slider as much time in between.
         const took = performance.now() - started;
         if (!moving) return;
         resting = 1;
@@ -2539,7 +2268,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       if (view === 'wave' && pane?.key !== paneKey()) { fillPanel(); paint(); }
     }
 
-    // Keep navigation and edits independent. Switching views never adds an undo step.
     const panes = new Map(), past = [], future = [];
     let pane = null;
     const paneKey = () => view === 'wave' ? 'wave-' + tuned : view;
@@ -2689,7 +2417,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       set(Object.fromEntries(pane.keys.map(key => [key, DEFAULTS[key]])), 'reset');
     }, 'Reset view');
     const done = button('scl-studio__done', 'Done', closePanel, 'Done');
-    // Under the preview, and only when the browser won't keep the settings.
     const status = node('div', 'scl-caption', { role: 'status' });
     const tag = node('span', 'scl-tag', { 'aria-hidden': 'true' });
     const stage = node('div', 'scl-studio__stage', {}, model, wavePage, tag);
@@ -2702,7 +2429,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     const dialog = node('dialog', 'scl-studio', { 'aria-label': 'Layout editor' }, box);
     box.tabIndex = -1;
 
-    // Parts of the model and sections of the panel light up together.
     const home = part => (pane?.sections.has(part) ? part : ({ playing: 'row', playerWave: 'player' })[part]);
     const alike = part => model.querySelectorAll(`.sclm-page.is-on .sclm-part[data-part="${part}"], .sclm > [data-part="${part}"], :is(.sclm-head, .sclm-player) > [data-part="${part}"]`);
     function light(className, part) {
@@ -2730,7 +2456,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       if (query.value) filter('');
       const group = pane.folders.find(group => group.body.contains(section));
       if (group && !group.open) { group.open = true; group.reveal(); }
-      // Bring its section into the panel's view, and the keyboard to its first control.
       const list = matchMedia('(max-height: 539px) and (max-width: 570px)').matches
         ? panel.parentElement : pane.element;
       const at = section.getBoundingClientRect(), area = list.getBoundingClientRect();
@@ -2738,7 +2463,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       if (off) list.scrollBy({ top: off, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       section.querySelector('input, .scl-pick__one[aria-pressed="true"]')?.focus({ preventScroll: true });
     }
-    // One of each kind gets a dot, to show that it can be clicked.
     function dot() {
       for (const element of model.querySelectorAll('.is-spot')) element.classList.remove('is-spot');
       const seen = new Set(['playing']);
@@ -2802,7 +2526,7 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     }
     function commit(patch) {
       const result = apply(patch);
-      if ('highlightPlaying' in patch) markPlaying(); // At once, not at the next look.
+      if ('highlightPlaying' in patch) markPlaying();
       status.textContent = stored ? '' : 'Changes apply to this tab only';
       paint();
       return result;
@@ -2813,7 +2537,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       (redo ? past : future).push(entry);
       commit(redo ? entry.next : entry.previous);
     }
-    // Keep a preset audition as one step so Undo restores manual tuning.
     function set(patch, type = 'edit') {
       const names = Object.keys(patch);
       if (names.every(key => settings[key] === patch[key])) { paint(); return; }
@@ -2876,7 +2599,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       if (control.kind === 'toggle') {
         input.addEventListener('change', () => {
           const value = input.checked === control.on;
-          // Compact is a set of sizes: it replaces sizes chosen one by one.
           set(option.key === 'compact' ? { compact: value, artSize: null, waveHeight: null, rowGap: null } : { [option.key]: value });
         });
         return { element: label, sync() { input.checked = Boolean(settings[option.key]) === control.on; } };
@@ -2920,7 +2642,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
         settings[option.key] = Number(input.value);
         sync();
         if (moving) return;
-        // Only what this slider changes, once a frame.
         moving = requestAnimationFrame(() => {
           moving = 0;
           if (option.look) drawPreviews(option.look, true);
@@ -2936,7 +2657,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       });
       return { element: label, sync };
     }
-    // From a waveform in the model or the panel to its sliders.
     function look(kind) {
       tuned = kind;
       show('wave');
@@ -2970,7 +2690,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
         travel(key === 'y' || event.shiftKey);
       }
     });
-    // Keep SoundCloud shortcuts and page scrolling out of the editor.
     for (const type of ['keydown', 'keyup', 'keypress']) dialog.addEventListener(type, event => event.stopPropagation());
     dialog.addEventListener('wheel', event => {
       if (event.ctrlKey) return;
@@ -3016,12 +2735,10 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     box.focus({ preventScroll: true });
   }
 
-  // Changes settings, on the page too.
   async function apply(patch) {
     const changed = new Set(OPTIONS.filter(option => option.key in patch && settings[option.key] !== patch[option.key]).map(option => option.key));
     if (!changed.size) return;
     const resized = OPTIONS.some(option => option.relayout && changed.has(option.key));
-    // Keep the same song at the top when songs change height.
     const keep = resized && bar ? listInfo()?.first : null;
     for (const key of changed) settings[key] = patch[key];
     save();
@@ -3038,12 +2755,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     if (keep != null && keep > 0) { await frames(2); await goTo(keep, false); }
   }
 
-  // ===========================================================================
-  // Profile menu entry
-  // ===========================================================================
-
-  // SoundCloud builds its profile menu each time it opens. Copy its Likes
-  // entry so the new one looks the same.
   function addMenuEntry() {
     const link = document.querySelector('.dropdownMenu a[href="/you/likes"], [role="menu"] a[href="/you/likes"]');
     const item = link?.closest('li') || link;
@@ -3060,7 +2771,7 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     anchor.addEventListener('click', event => {
       event.preventDefault();
       event.stopPropagation();
-      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true })); // Close SoundCloud's menu.
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       const opener = document.querySelector('.header__userNavUsernameButton');
       closePanel();
       togglePanel(opener);
@@ -3068,12 +2779,6 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
     item.parentNode.append(entry);
   }
 
-  // ===========================================================================
-  // Watching the page
-  // ===========================================================================
-
-  // SoundCloud builds pages as you move around. Check for the Likes list and
-  // the profile menu shortly after the page changes, at most a few times a second.
   let checkTimer = 0;
   function check() {
     checkTimer = 0;
@@ -3086,21 +2791,19 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       filterQuery = section?.querySelector(FILTER)?.value.trim() || '';
     }
     syncFilter();
-    try { syncSort(); } catch { /* A list can be between views. */ }
-    try { mountBar(); } catch { /* Try again on the next change. */ }
+    try { syncSort(); } catch { }
+    try { mountBar(); } catch { }
     try {
       mountRail();
       if (rail) { layoutRail(); updateRail(listInfo()); }
-    } catch { /* Try again on the next change. */ }
+    } catch { }
     markPlaying();
-    try { addMenuEntry(); } catch { /* The menu entry is optional. */ }
+    try { addMenuEntry(); } catch { }
   }
   function start() {
     updateTokens(true);
     check();
-    // The extension's icon opens and closes the settings too.
     document.addEventListener('scl-settings', event => { event.preventDefault(); if (!studio || event.detail !== 'open') togglePanel(); });
-    // The rebuilt pages in their frames: dress new ones, and follow this page's theme and settings.
     watchFrames();
     document.addEventListener('load', event => { if (event.target.localName === 'iframe') watchFrames(); }, true);
     new MutationObserver(records => {
@@ -3110,14 +2813,10 @@ html[data-scl][data-scl][data-scl][data-scl][data-scl~="art-round"] :is(.sound__
       }
     }).observe(document.documentElement, { childList: true, subtree: true });
     new MutationObserver(dressFrames).observe(document.documentElement, { attributes: true, attributeFilter: ['data-scl', 'data-scl-night'] });
-    // Follow dark/light switches outside Likes as well. Ignore style changes
-    // from our own token writes and leave the light UI unmodified.
     const themeObserver = new MutationObserver(() => updateTokens(true));
     for (const root of [document.documentElement, document.body]) {
       themeObserver.observe(root, { attributes: true, attributeFilter: ['class', 'data-theme'] });
     }
-    // Ignore clocks, hover text and the rail's own DOM. A batch of rows
-    // needs updated markers without a new menu or sort pass.
     let rowTimer = 0;
     const hasElement = nodes => {
       for (let i = 0; i < nodes.length; i++) if (nodes[i].nodeType === 1) return true;
